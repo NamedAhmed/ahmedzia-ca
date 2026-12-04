@@ -4834,7 +4834,7 @@ function home() {
     <h1>Trig test</h1><p class="sub">Friday. Lessons 6.1 to 7.5.</p>
     ${last ? `<a class="btn main big" href="#l/${ST.last}">Continue ${last.n} ${last.title}</a>` : `<a class="btn main big" href="#l/61/0">Start with 6.1</a>`}
     <ol class="rows">${[...LESSONS.map(l => [l.id, l.n, l.title]), ['m', '', 'Easy mistakes']].map(([id, n, t]) => { const [k, N] = prog(id); return `<li><a href="#l/${id}/0"><b>${n || '!'}</b><span>${t}</span><i style="--p:${(k / N * 100).toFixed(0)}%"></i></a></li>`; }).join('')}
-      <li><a href="#mock"><b>✎</b><span>Mock test</span></a></li><li><a href="#sheet"><b>∑</b><span>Formula sheet</span></a></li><li><a href="/identities/"><b>⇄</b><span>Identities: drag the pieces</span></a></li></ol></main>`;
+      <li><a href="#mock"><b>✎</b><span>Mock test</span></a></li><li><a href="#sheet"><b>∑</b><span>Formula sheet</span></a></li><li><a href="/identities/#board-1"><b>⇄</b><span>Identities: drag the pieces</span></a></li></ol></main>`;
 }
 
 /* ---------- lesson player ---------- */
