@@ -5676,7 +5676,7 @@ function home() {
   app.innerHTML = `<main class="home">
     <a class="btn site" href="https://ahmedzia.ca">← ahmedzia.ca</a>
     <h1>Trig test</h1><p class="sub">Friday. Lessons 6.1 to 7.5.</p>
-    <div class="go"><a class="btn main big" href="#map">Question map</a><a class="btn big" href="#p">Practice by type</a><a class="btn big" href="#p/random">Random question</a></div>
+    <div class="go"><a class="btn main big" href="#map">Question map</a><a class="btn big" href="#p">Practice by type</a><a class="btn big" href="#p/random">Random question</a><a class="btn big" href="/cooked/quiz-redo.pdf" target="_blank">Different quiz</a></div>
     <ol class="rows">${[...LESSONS.map(l => [l.id, l.n, l.title, l.href]), ['m', '', 'Easy mistakes']].map(([id, n, t, href]) => { const [k, N] = prog(id); return `<li><a href="${href || `#l/${id}/0`}"><b>${n || '!'}</b><span>${t}</span><i style="--p:${(k / N * 100).toFixed(0)}%"></i></a></li>`; }).join('')}
       <li><a href="#l/74/0"><b>7.4</b><span>Proofs: worked examples</span></a></li><li><a href="#l/63/${domainAt()}"><b>≠</b><span>Domain and range</span></a></li><li><a href="#mock"><b>✎</b><span>Mock test</span></a></li><li><a href="#sheet"><b>∑</b><span>Formula sheet</span></a></li><li><a href="/identities/#board-1"><b>⇄</b><span>Identities: drag the pieces</span></a></li></ol><button class="btn quiet reset">Reset all progress</button></main>`;
   app.querySelector('.reset').onclick = () => reset();
