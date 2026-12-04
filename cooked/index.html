@@ -4631,7 +4631,7 @@ const LESSONS = [
     trc(R_`Which one is $\cos3x$?`, [[R_`$4\cos^3x-3\cos x$`, 1], [R_`$3\cos x-4\cos^3x$`, 0], [R_`$3\cos^3x-4\cos x$`, 0]], [R_`\cos3x=4\cos^3x-3\cos x`])])] },
 
 /* ============ 7.4 ============ */
-{ id: '74', n: '7.4', title: 'Proving identities', ex: [
+{ id: '74', n: '7.4', title: 'Proving identities', href: '/cooked/trig-test-v2.html#board-1', ex: [
   ex(R_`Prove $\cos^2x=\dfrac{\csc x\cos x}{\tan x+\cot x}$.`, [
     s(R_`\text{RS}=\frac{\csc x\cos x}{\tan x+\cot x}`, 'Work on one side only. Start with the messier one.', Kd(R_`\text{LS}=\cos^2x`)),
     s(R_`=\frac{\frac{1}{\sin x}\cdot\cos x}{\frac{\sin x}{\cos x}+\frac{\cos x}{\sin x}}`, 'Write everything in sin and cos.', Kd(R_`\csc x=\frac{1}{\sin x}`, R_`\tan x=\frac{\sin x}{\cos x}`, R_`\cot x=\frac{\cos x}{\sin x}`)),
@@ -4833,7 +4833,7 @@ function home() {
   app.innerHTML = `<main class="home">
     <h1>Trig test</h1><p class="sub">Friday. Lessons 6.1 to 7.5.</p>
     ${last ? `<a class="btn main big" href="#l/${ST.last}">Continue ${last.n} ${last.title}</a>` : `<a class="btn main big" href="#l/61/0">Start with 6.1</a>`}
-    <ol class="rows">${[...LESSONS.map(l => [l.id, l.n, l.title]), ['m', '', 'Easy mistakes']].map(([id, n, t]) => { const [k, N] = prog(id); return `<li><a href="#l/${id}/0"><b>${n || '!'}</b><span>${t}</span><i style="--p:${(k / N * 100).toFixed(0)}%"></i></a></li>`; }).join('')}
+    <ol class="rows">${[...LESSONS.map(l => [l.id, l.n, l.title, l.href]), ['m', '', 'Easy mistakes']].map(([id, n, t, href]) => { const [k, N] = prog(id); return `<li><a href="${href || `#l/${id}/0`}"><b>${n || '!'}</b><span>${t}</span><i style="--p:${(k / N * 100).toFixed(0)}%"></i></a></li>`; }).join('')}
       <li><a href="#mock"><b>✎</b><span>Mock test</span></a></li><li><a href="#sheet"><b>∑</b><span>Formula sheet</span></a></li><li><a href="/identities/#board-1"><b>⇄</b><span>Identities: drag the pieces</span></a></li></ol></main>`;
 }
 
