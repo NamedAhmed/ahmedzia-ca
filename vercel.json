@@ -1,0 +1,6 @@
+{
+  "redirects": [
+    { "source": "/study", "destination": "/cooked", "permanent": false },
+    { "source": "/study/(.*)", "destination": "/cooked", "permanent": false }
+  ]
+}
