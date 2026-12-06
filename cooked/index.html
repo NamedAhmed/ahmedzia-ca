@@ -6586,6 +6586,149 @@ const TBS = [];
 }
 
 ;
+/* ---------- textbook questions, 7.4 and 7.5 (assigned: p. 417 #1, 5, 9, 10, 11; p. 426 #3-6, 8, 9, 12, 13, 18; p. 436 #2, 5-9, 13, 14, 19). ---------- */
+{
+  const { N, Ch, Sf, pt, Q, piT, PI } = TBH, { sin, cos, tan, sqrt, abs, acos, atan, round } = Math, L = 'abcdefghijkl', S3 = sqrt(3), S2 = sqrt(2);
+  const pf = (k, lines) => pt(k, [Sf('Write the proof on paper')], lines);
+  const D = PI / 180;
+
+  /* numeric solver: every x in [lo, hi] where f(x) = 0 (also double roots and the end points; asymptotes are not roots) */
+  function sol(f, lo, hi) {
+    const n = 24000, h = (hi - lo) / n, v = Array.from({ length: n + 1 }, (_, i) => { const y = abs(f(lo + i * h)); return isFinite(y) ? y : Infinity; }), out = [];
+    for (let i = 0; i <= n; i++) {
+      if (!(v[i] <= (i ? v[i - 1] : Infinity) && v[i] <= (i < n ? v[i + 1] : Infinity)) || v[i] > .05) continue;
+      let a = Math.max(lo, lo + (i - 1) * h), b = Math.min(hi, lo + (i + 1) * h);
+      for (let k = 0; k < 90; k++) { const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3; if (abs(f(m1)) < abs(f(m2))) b = m2; else a = m1; }
+      const r = (a + b) / 2; if (abs(f(r)) < 1e-6 && !out.some(o => abs(o - r) < 1e-3)) out.push(r);
+    }
+    return out.sort((p, q) => p - q);
+  }
+  const rad = (f, lo = 0, hi = 2 * PI) => sol(f, lo, hi), deg = f => sol(x => f(x * D), 0, 360).map(x => round(x * 1e4) / 1e4);
+  const fmtR = x => { for (const q of [1, 2, 3, 4, 6, 8, 12]) { const p = x / PI * q; if (abs(p - round(p)) < 1e-6) return piT(round(p), q); } return x.toFixed(2); };
+  const fmtD = x => `${abs(x - round(x)) < .05 ? round(x) : x.toFixed(1)}^\\circ`, join = (xs, fm) => xs.map(fm).join(',\\ ');
+  /* a solve-for-x part: f is LS - RS, steps are the algebra, the last line lists the solutions */
+  const eq = (k, f, steps, o = {}) => {
+    const xs = o.deg ? deg(f) : rad(f), r2 = o.dec ? xs.map(x => +x.toFixed(2)) : xs;
+    return pt(k, [N(o.label || 'solutions, any order', r2)], [...steps, [`x=${join(xs, o.deg ? fmtD : o.dec ? (x => x.toFixed(2)) : fmtR)}`, o.last || 'Every solution in the interval.']]);
+  };
+
+  /* ===== 7.4 Proving identities: p. 417 ===== */
+  TBS.push({ l: '74', n: '7.4', title: 'Proving identities', pg: 417, qs: [
+    Q(1, 'p417_q1', [pt('', [Sf('Find an x where sin x ≠ cos x')], [['x=0:\\quad\\sin0=0,\\ \\cos0=1', 'One value where the two sides differ is enough.'], ['0\\ne1\\ \\Rightarrow\\ \\sin x=\\cos x\\text{ is not an identity}', 'An identity must work for every x. A single exception breaks it. Jared only tried x = π/4, where it happens to be true.']])]),
+    Q(5, 'p417_q5', [
+      pt('a  cos x = 1/cos x', [Sf('Find a value where the sides differ')], [['x=\\frac{\\pi}{3}:\\quad\\text{L.S.}=\\cos\\frac{\\pi}{3}=\\frac12,\\quad\\text{R.S.}=\\frac{1}{\\cos\\frac{\\pi}{3}}=2', 'Avoid x = 0: both sides are 1 there.'], ['\\frac12\\ne2', 'So it is not an identity.']]),
+      pt('b  1 − tan²x = sec²x', [Sf('Find a value where the sides differ')], [['x=\\frac{\\pi}{4}:\\quad\\text{L.S.}=1-1=0,\\quad\\text{R.S.}=\\sec^2\\frac{\\pi}{4}=2', 'Avoid x = 0: both sides are 1 there.'], ['0\\ne2', 'The true identity is 1 + tan²x = sec²x.']]),
+      pt('c  sin(x + y) = cos x cos y + sin x sin y', [Sf('Find values where the sides differ')], [['x=y=\\frac{\\pi}{2}:\\quad\\text{L.S.}=\\sin\\pi=0', 'Pick values you can do without a calculator.'], ['\\text{R.S.}=\\cos\\frac{\\pi}{2}\\cos\\frac{\\pi}{2}+\\sin\\frac{\\pi}{2}\\sin\\frac{\\pi}{2}=0+1=1', '0 ≠ 1, so it is not an identity. The right side is the formula for cos(x − y).']]),
+      pt('d  cos 2x = 1 + 2 sin²x', [Sf('Find a value where the sides differ')], [['x=\\frac{\\pi}{2}:\\quad\\text{L.S.}=\\cos\\pi=-1,\\quad\\text{R.S.}=1+2(1)^2=3', 'Avoid x = 0: both sides are 1 there.'], ['-1\\ne3', 'The true form is cos 2x = 1 − 2 sin²x.']])], { note: 'Any one value that makes the sides unequal is a counterexample.' }),
+    Q(9, 'p417_q9', [
+      pf('a', [['\\text{L.S.}=\\frac{\\cos^2\\theta-\\sin^2\\theta}{\\cos^2\\theta+\\sin\\theta\\cos\\theta}=\\frac{(\\cos\\theta-\\sin\\theta)(\\cos\\theta+\\sin\\theta)}{\\cos\\theta(\\cos\\theta+\\sin\\theta)}', 'Top: difference of squares. Bottom: factor out cos θ.'], ['=\\frac{\\cos\\theta-\\sin\\theta}{\\cos\\theta}', 'Cancel (cos θ + sin θ).'], ['=1-\\frac{\\sin\\theta}{\\cos\\theta}=1-\\tan\\theta=\\text{R.S.}', 'Split the fraction.']]),
+      pf('b', [['\\text{L.S.}=\\tan^2x-\\sin^2x=\\frac{\\sin^2x}{\\cos^2x}-\\sin^2x', 'Write tan in terms of sin and cos.'], ['=\\sin^2x\\left(\\frac{1}{\\cos^2x}-1\\right)=\\sin^2x\\cdot\\frac{1-\\cos^2x}{\\cos^2x}', 'Factor out sin²x, common denominator.'], ['=\\sin^2x\\cdot\\frac{\\sin^2x}{\\cos^2x}=\\sin^2x\\tan^2x=\\text{R.S.}', 'Pythagorean identity.']]),
+      pf('c', [['\\text{L.S.}=\\tan^2x-\\cos^2x=(\\sec^2x-1)-\\cos^2x', 'tan²x = sec²x − 1.'], ['=\\frac{1}{\\cos^2x}-1-\\cos^2x=\\text{R.S.}', 'sec x = 1 / cos x.']]),
+      pf('d', [['\\text{L.S.}=\\frac{1}{1+\\cos\\theta}+\\frac{1}{1-\\cos\\theta}=\\frac{(1-\\cos\\theta)+(1+\\cos\\theta)}{(1+\\cos\\theta)(1-\\cos\\theta)}', 'Common denominator.'], ['=\\frac{2}{1-\\cos^2\\theta}=\\frac{2}{\\sin^2\\theta}=\\text{R.S.}', 'The bottom is a difference of squares. Then 1 − cos²θ = sin²θ.']])]),
+    Q(10, 'p418_q10', [
+      pf('a', [['\\text{L.S.}=\\cos x\\tan^3x=\\cos x\\tan x\\cdot\\tan^2x', 'Split off one tan x.'], ['=\\cos x\\cdot\\frac{\\sin x}{\\cos x}\\cdot\\tan^2x=\\sin x\\tan^2x=\\text{R.S.}', 'cos x cancels.']]),
+      pf('b', [['\\text{L.S.}=\\sin^2\\theta+\\cos^4\\theta=\\sin^2\\theta+\\cos^2\\theta(1-\\sin^2\\theta)', 'cos²θ = 1 − sin²θ for one of the cos²θ.'], ['=\\sin^2\\theta+\\cos^2\\theta-\\sin^2\\theta\\cos^2\\theta=1-\\sin^2\\theta\\cos^2\\theta', 'Expand, then sin² + cos² = 1.'], ['\\text{R.S.}=\\cos^2\\theta+\\sin^4\\theta=\\cos^2\\theta+\\sin^2\\theta(1-\\cos^2\\theta)=1-\\sin^2\\theta\\cos^2\\theta', 'Same move on the right. Both sides equal the same thing.']]),
+      pf('c', [['\\text{L.S.}=(\\sin x+\\cos x)\\cdot\\frac{\\tan^2x+1}{\\tan x}=(\\sin x+\\cos x)\\cdot\\frac{\\sec^2x}{\\tan x}', '1 + tan²x = sec²x.'], ['=(\\sin x+\\cos x)\\cdot\\frac{1}{\\cos^2x}\\cdot\\frac{\\cos x}{\\sin x}=\\frac{\\sin x+\\cos x}{\\sin x\\cos x}', 'Write sec and tan in sin and cos.'], ['=\\frac{\\sin x}{\\sin x\\cos x}+\\frac{\\cos x}{\\sin x\\cos x}=\\frac{1}{\\cos x}+\\frac{1}{\\sin x}=\\text{R.S.}', 'Split the fraction.']]),
+      pf('d', [['\\text{L.S.}=\\tan^2\\beta+\\cos^2\\beta+\\sin^2\\beta=\\tan^2\\beta+1', 'cos² + sin² = 1.'], ['=\\sec^2\\beta=\\frac{1}{\\cos^2\\beta}=\\text{R.S.}', '1 + tan² = sec².']]),
+      pf('e', [['\\text{L.S.}=\\sin\\frac{\\pi}{4}\\cos x+\\cos\\frac{\\pi}{4}\\sin x+\\sin\\frac{\\pi}{4}\\cos x-\\cos\\frac{\\pi}{4}\\sin x', 'Expand both with the compound angle formulas.'], ['=2\\sin\\frac{\\pi}{4}\\cos x=2\\left(\\frac{\\sqrt2}{2}\\right)\\cos x=\\sqrt2\\cos x=\\text{R.S.}', 'The sin x terms cancel.']]),
+      pf('f', [['\\sin\\left(\\frac{\\pi}{2}-x\\right)=\\cos x', 'Cofunction identity.'], ['\\cot\\left(\\frac{\\pi}{2}+x\\right)=\\frac{\\cos\\left(\\frac{\\pi}{2}+x\\right)}{\\sin\\left(\\frac{\\pi}{2}+x\\right)}=\\frac{-\\sin x}{\\cos x}', 'Expand: cos(π/2 + x) = −sin x and sin(π/2 + x) = cos x.'], ['\\text{L.S.}=\\cos x\\cdot\\frac{-\\sin x}{\\cos x}=-\\sin x=\\text{R.S.}', 'cos x cancels.']])]),
+    Q(11, 'p418_q11', [
+      pf('a', [['\\text{L.S.}=\\frac{\\cos2x+1}{\\sin2x}=\\frac{2\\cos^2x-1+1}{2\\sin x\\cos x}', 'Use cos 2x = 2cos²x − 1 and sin 2x = 2 sin x cos x.'], ['=\\frac{2\\cos^2x}{2\\sin x\\cos x}=\\frac{\\cos x}{\\sin x}=\\cot x=\\text{R.S.}', 'Cancel 2 cos x.']]),
+      pf('b', [['\\text{L.S.}=\\frac{\\sin2x}{1-\\cos2x}=\\frac{2\\sin x\\cos x}{1-(1-2\\sin^2x)}', 'Use cos 2x = 1 − 2sin²x.'], ['=\\frac{2\\sin x\\cos x}{2\\sin^2x}=\\frac{\\cos x}{\\sin x}=\\cot x=\\text{R.S.}', 'Cancel 2 sin x.']]),
+      pf('c', [['\\text{L.S.}=(\\sin x+\\cos x)^2=\\sin^2x+2\\sin x\\cos x+\\cos^2x', 'Expand the square.'], ['=1+2\\sin x\\cos x=1+\\sin2x=\\text{R.S.}', 'sin² + cos² = 1, then the double angle formula.']]),
+      pf('d', [['\\text{L.S.}=\\cos^4\\theta-\\sin^4\\theta=(\\cos^2\\theta-\\sin^2\\theta)(\\cos^2\\theta+\\sin^2\\theta)', 'Difference of squares.'], ['=\\cos2\\theta\\cdot1=\\cos2\\theta=\\text{R.S.}', 'Double angle formula and the Pythagorean identity.']]),
+      pf('e', [['\\text{L.S.}=\\cot\\theta-\\tan\\theta=\\frac{\\cos\\theta}{\\sin\\theta}-\\frac{\\sin\\theta}{\\cos\\theta}=\\frac{\\cos^2\\theta-\\sin^2\\theta}{\\sin\\theta\\cos\\theta}', 'Common denominator.'], ['=\\frac{\\cos2\\theta}{\\frac12\\sin2\\theta}=2\\cdot\\frac{\\cos2\\theta}{\\sin2\\theta}=2\\cot2\\theta=\\text{R.S.}', 'sin θ cos θ = ½ sin 2θ.']]),
+      pf('f', [['\\text{L.S.}=\\cot\\theta+\\tan\\theta=\\frac{\\cos^2\\theta+\\sin^2\\theta}{\\sin\\theta\\cos\\theta}=\\frac{1}{\\sin\\theta\\cos\\theta}', 'Common denominator, then cos² + sin² = 1.'], ['=\\frac{1}{\\frac12\\sin2\\theta}=2\\csc2\\theta=\\text{R.S.}', 'sin θ cos θ = ½ sin 2θ.']]),
+      pf('g', [['\\text{R.S.}=\\tan\\left(x+\\frac{\\pi}{4}\\right)=\\frac{\\tan x+\\tan\\frac{\\pi}{4}}{1-\\tan x\\tan\\frac{\\pi}{4}}', 'Work on the right: it is the compound angle.'], ['=\\frac{\\tan x+1}{1-\\tan x}=\\text{L.S.}', 'tan π/4 = 1.']]),
+      pf('h', [['\\text{L.S.}=\\csc2x+\\cot2x=\\frac{1}{\\sin2x}+\\frac{\\cos2x}{\\sin2x}=\\frac{1+\\cos2x}{\\sin2x}', 'Write in sin and cos, same denominator.'], ['=\\cot x=\\text{R.S.}', 'This is exactly part a.']]),
+      pf('i', [['\\text{L.S.}=\\frac{2\\tan x}{1+\\tan^2x}=\\frac{2\\tan x}{\\sec^2x}=2\\tan x\\cos^2x', '1 + tan² = sec².'], ['=2\\cdot\\frac{\\sin x}{\\cos x}\\cdot\\cos^2x=2\\sin x\\cos x=\\sin2x=\\text{R.S.}', 'Cancel one cos x.']]),
+      pf('j', [['\\text{R.S.}=\\frac{\\csc t}{\\csc t-2\\sin t}\\cdot\\frac{\\sin t}{\\sin t}=\\frac{1}{1-2\\sin^2t}', 'Multiply top and bottom by sin t: csc t · sin t = 1.'], ['=\\frac{1}{\\cos2t}=\\sec2t=\\text{L.S.}', 'cos 2t = 1 − 2sin²t.']]),
+      pf('k', [['\\text{L.S.}=\\csc2\\theta=\\frac{1}{\\sin2\\theta}=\\frac{1}{2\\sin\\theta\\cos\\theta}', 'Reciprocal, then the double angle formula.'], ['=\\frac12\\cdot\\frac{1}{\\cos\\theta}\\cdot\\frac{1}{\\sin\\theta}=\\frac12(\\sec\\theta)(\\csc\\theta)=\\text{R.S.}', 'Split into two reciprocals.']]),
+      pf('l', [['\\text{R.S.}=\\frac{\\sin2t}{\\sin t}-\\frac{\\cos2t}{\\cos t}=\\frac{2\\sin t\\cos t}{\\sin t}-\\frac{\\cos^2t-\\sin^2t}{\\cos t}', 'Double angle formulas.'], ['=2\\cos t-\\frac{\\cos^2t-\\sin^2t}{\\cos t}=\\frac{2\\cos^2t-\\cos^2t+\\sin^2t}{\\cos t}', 'Common denominator.'], ['=\\frac{\\cos^2t+\\sin^2t}{\\cos t}=\\frac{1}{\\cos t}=\\sec t=\\text{L.S.}', 'Pythagorean identity.']])]),
+  ] });
+
+  /* ===== 7.5 Solving equations: p. 426 and 436 ===== */
+  const c = (r, p) => +(r * 180 / PI).toFixed(p);
+  const q4a = acos(.8667) * 180 / PI, q4 = [round(180 - q4a), round(180 + q4a)], q5a = atan(2.7553), q5 = [q5a, PI + q5a];
+  const tw = (k, f, lines, o) => eq(k, f, lines, o);
+  const w12 = rad(t => -4 * sin(PI / 4 * (t - 1)) + 2.5, 0, 4);
+  const h12 = t => -4 * sin(PI / 4 * (t - 1)) + 2.5, u12 = Math.asin(.625), t1 = 1 + 4 * u12 / PI;
+  const d13 = rad(d => 4 * cos(d) ** 2 - 1), q9s = [
+    rad(x => 5 * cos(2 * x) - cos(x) + 3), rad(x => 10 * cos(2 * x) - 8 * cos(x) + 1), rad(x => 4 * cos(2 * x) + 10 * sin(x) - 7), rad(x => -2 * cos(2 * x) - 2 * sin(x))];
+  const p5 = (k, f, lines) => eq(k, f, lines, { deg: true });
+  TBS.push({ l: '75', n: '7.5', title: 'Solving equations', pg: '426, 436', qs: [
+    Q(3, 'p426_q3', [pt('', [N('number of solutions', 2), N('quadrants, any order', [1, 2]), N('related acute angle', PI / 3), N('solutions, any order', [PI / 3, 2 * PI / 3])], [['\\sin x=\\frac{\\sqrt3}{2}>0', 'Positive sine: quadrants 1 and 2. Two solutions in one turn.'], ['\\alpha=\\sin^{-1}\\left(\\frac{\\sqrt3}{2}\\right)=\\frac{\\pi}{3}', 'The related acute angle comes from the special triangle.'], ['x=\\alpha=\\frac{\\pi}{3},\\qquad x=\\pi-\\alpha=\\frac{2\\pi}{3}', 'Quadrant 1: α. Quadrant 2: π − α.']])], { pg: 426 }),
+    Q(4, 'p427_q4', [pt('', [N('number of solutions', 2), N('quadrants, any order', [2, 3]), N('related acute angle (degrees, nearest)', round(q4a)), N('solutions in degrees, any order', q4)], [['\\cos x=-0.8667<0', 'Negative cosine: quadrants 2 and 3. Two solutions.'], [`\\alpha=\\cos^{-1}(0.8667)\\approx${round(q4a)}^\\circ`, 'Use the positive number to get the related acute angle. Degree mode.'], [`x=180^\\circ-${round(q4a)}^\\circ=${q4[0]}^\\circ,\\qquad x=180^\\circ+${round(q4a)}^\\circ=${q4[1]}^\\circ`, 'Quadrant 2: 180° − α. Quadrant 3: 180° + α.']])], { pg: 427 }),
+    Q(5, 'p427_q5', [pt('', [N('number of solutions', 2), N('quadrants, any order', [1, 3]), N('related acute angle (2 decimals)', +q5a.toFixed(2)), N('solutions in radians, any order', q5.map(x => +x.toFixed(2)))], [['\\tan\\theta=2.7553>0', 'Positive tangent: quadrants 1 and 3.'], [`\\alpha=\\tan^{-1}(2.7553)\\approx${q5a.toFixed(2)}`, 'Radian mode.'], [`\\theta=${q5a.toFixed(2)},\\qquad\\theta=\\pi+${q5a.toFixed(2)}=${q5[1].toFixed(2)}`, 'Quadrant 1: α. Quadrant 3: π + α.']])], { pg: 427 }),
+    Q(6, 'p427_q6', [
+      tw('a  tan θ = 1', t => tan(t) - 1, [['\\tan\\theta=1>0', 'Quadrants 1 and 3. α = π/4.']]),
+      tw('b  sin θ = 1/√2', t => sin(t) - 1 / S2, [['\\sin\\theta=\\frac{1}{\\sqrt2}>0', 'Quadrants 1 and 2. α = π/4.']]),
+      tw('c  cos θ = √3/2', t => cos(t) - S3 / 2, [['\\cos\\theta=\\frac{\\sqrt3}{2}>0', 'Quadrants 1 and 4. α = π/6.']]),
+      tw('d  sin θ = −√3/2', t => sin(t) + S3 / 2, [['\\sin\\theta=-\\frac{\\sqrt3}{2}<0', 'Quadrants 3 and 4. α = π/3.']]),
+      tw('e  cos θ = −1/√2', t => cos(t) + 1 / S2, [['\\cos\\theta=-\\frac{1}{\\sqrt2}<0', 'Quadrants 2 and 3. α = π/4.']]),
+      tw('f  tan θ = √3', t => tan(t) - S3, [['\\tan\\theta=\\sqrt3>0', 'Quadrants 1 and 3. α = π/3.']])].map(p => ({ ...p, k: p.k })), { pg: 427, note: 'Give the answers in radians. π forms are fine.' }),
+    Q(8, 'p427_q8', [
+      tw('a', x => 3 * sin(x) - sin(x) - 1, [['3\\sin x-\\sin x=1\\ \\Rightarrow\\ 2\\sin x=1', 'Collect the sin x terms.'], ['\\sin x=\\frac12', 'Positive: quadrants 1 and 2.']], { dec: 1 }),
+      tw('b', x => 5 * cos(x) - S3 - 3 * cos(x), [['5\\cos x-3\\cos x=\\sqrt3\\ \\Rightarrow\\ 2\\cos x=\\sqrt3', 'Collect the cos x terms.'], ['\\cos x=\\frac{\\sqrt3}{2}', 'Positive: quadrants 1 and 4.']], { dec: 1 }),
+      tw('c', x => cos(x) - 1 + cos(x), [['\\cos x+\\cos x=1\\ \\Rightarrow\\ 2\\cos x=1', ''], ['\\cos x=\\frac12', 'Positive: quadrants 1 and 4.']], { dec: 1 }),
+      tw('d', x => 5 * sin(x) + 1 - 3 * sin(x), [['5\\sin x-3\\sin x=-1\\ \\Rightarrow\\ 2\\sin x=-1', ''], ['\\sin x=-\\frac12', 'Negative: quadrants 3 and 4.']], { dec: 1 })], { pg: 427, note: 'Answers to two decimal places, in radians.' }),
+    Q(9, 'p427_q9', [
+      tw('a  2 − 2 cot x = 0', x => 2 - 2 / tan(x), [['2\\cot x=2\\ \\Rightarrow\\ \\cot x=1', ''], ['\\tan x=1', 'Take the reciprocal. Quadrants 1 and 3.']], { dec: 1 }),
+      tw('b  csc x − 2 = 0', x => 1 / sin(x) - 2, [['\\csc x=2', ''], ['\\sin x=\\frac12', 'Take the reciprocal. Quadrants 1 and 2.']], { dec: 1 }),
+      tw('c  7 sec x = 7', x => 7 / cos(x) - 7, [['\\sec x=1', ''], ['\\cos x=1', 'Take the reciprocal. cos x = 1 only on the x-axis: x = 0 and x = 2π.']], { dec: 1 }),
+      tw('d  2 csc x + 17 = 15 + csc x', x => 2 / sin(x) + 17 - 15 - 1 / sin(x), [['2\\csc x-\\csc x=15-17\\ \\Rightarrow\\ \\csc x=-2', 'Collect the csc x terms.'], ['\\sin x=-\\frac12', 'Quadrants 3 and 4.']], { dec: 1 }),
+      tw('e  2 sec x + 1 = 6', x => 2 / cos(x) + 1 - 6, [['2\\sec x=5\\ \\Rightarrow\\ \\sec x=2.5', ''], ['\\cos x=0.4', 'Take the reciprocal. Quadrants 1 and 4.']], { dec: 1 }),
+      tw('f  8 + 4 cot x = 10', x => 8 + 4 / tan(x) - 10, [['4\\cot x=2\\ \\Rightarrow\\ \\cot x=0.5', ''], ['\\tan x=2', 'Take the reciprocal. Quadrants 1 and 3.']], { dec: 1 })], { pg: 427, note: 'Answers to two decimal places, in radians.' }),
+    Q(12, 'p428_q12', [pt('', [N('starts below the water at t = (2 decimals)', +t1.toFixed(2)), N('ends at t = (end of the window)', 4)], [['h(t)<0:\\quad-4\\sin\\left(\\frac{\\pi}{4}(t-1)\\right)+2.5<0', 'The nail is below the water when the height is negative.'], ['\\sin\\left(\\frac{\\pi}{4}(t-1)\\right)>0.625', 'Isolate the sine. Dividing by −4 flips the inequality.'], [`\\frac{\\pi}{4}(t-1)>\\sin^{-1}(0.625)=${u12.toFixed(3)}\\ \\Rightarrow\\ t>1+\\frac{4}{\\pi}(${u12.toFixed(3)})=${t1.toFixed(2)}`, 'First time sin reaches 0.625.'], [`\\text{the next crossing is at }t=${(1 + 4 * (PI - u12) / PI).toFixed(2)}>4`, 'That is after the 4 s window, so the nail is under until the window ends.'], [`${t1.toFixed(2)}<t\\le4`, 'It is below the water from about 1.86 s to 4 s.']])], { pg: 428 }),
+    Q(13, 'p428_q13', [eq('', x => sin(x + PI / 4) - S2 * cos(x), [['\\sin x\\cos\\frac{\\pi}{4}+\\cos x\\sin\\frac{\\pi}{4}=\\sqrt2\\cos x', 'Expand the compound angle.'], ['\\frac{\\sqrt2}{2}\\sin x+\\frac{\\sqrt2}{2}\\cos x=\\sqrt2\\cos x', ''], ['\\sin x+\\cos x=2\\cos x\\ \\Rightarrow\\ \\sin x=\\cos x', 'Multiply by 2/√2, then subtract cos x.'], ['\\tan x=1', 'Divide by cos x. Quadrants 1 and 3.']])], { pg: 428 }),
+    Q(18, 'p428_q18', [
+      eq('a  sin 2x − 2cos²x = 0', x => sin(2 * x) - 2 * cos(x) ** 2, [['2\\sin x\\cos x-2\\cos^2x=0', 'Double angle formula.'], ['2\\cos x(\\sin x-\\cos x)=0', 'Factor out 2cos x.'], ['\\cos x=0\\quad\\text{or}\\quad\\sin x=\\cos x\\ (\\tan x=1)', 'Set each factor to 0.']]),
+      eq('b  3 sin x + cos 2x = 2', x => 3 * sin(x) + cos(2 * x) - 2, [['3\\sin x+(1-2\\sin^2x)=2', 'Use cos 2x = 1 − 2sin²x so everything is in sin x.'], ['2\\sin^2x-3\\sin x+1=0', 'Rearrange to a quadratic.'], ['(2\\sin x-1)(\\sin x-1)=0\\ \\Rightarrow\\ \\sin x=\\frac12\\ \\text{or}\\ \\sin x=1', 'Factor.']])], { pg: 428 }),
+    Q(2, 'p436_q2', [
+      pt('a', [N('y, any order', [S3 / 3, -S3 / 3]), N('x, any order', rad(x => tan(x) ** 2 - 1 / 3))], [['y^2=\\frac13\\ \\Rightarrow\\ y=\\pm\\frac{1}{\\sqrt3}=\\pm\\frac{\\sqrt3}{3}', 'Square root both sides: two answers.'], ['\\tan^2x=\\frac13\\ \\Rightarrow\\ \\tan x=\\pm\\frac{\\sqrt3}{3}', 'Same strategy, with tan x in the place of y.'], ['x=\\frac{\\pi}{6},\\ \\frac{5\\pi}{6},\\ \\frac{7\\pi}{6},\\ \\frac{11\\pi}{6}', 'α = π/6 in all four quadrants.']]),
+      pt('b', [N('y, any order', [0, -1]), N('x, any order', rad(x => sin(x) ** 2 + sin(x)))], [['y^2+y=0\\ \\Rightarrow\\ y(y+1)=0\\ \\Rightarrow\\ y=0\\ \\text{or}\\ y=-1', 'Factor.'], ['\\sin x(\\sin x+1)=0\\ \\Rightarrow\\ \\sin x=0\\ \\text{or}\\ \\sin x=-1', 'Same strategy.'], ['x=0,\\ \\pi,\\ 2\\pi,\\ \\frac{3\\pi}{2}', 'sin x = 0 on the x-axis; sin x = −1 at the bottom of the circle.']]),
+      pt('c', [Sf('Solve the first equation for y and z'), N('x, any order', rad(x => cos(x) - 2 * cos(x) * sin(x)))], [['y-2yz=0\\ \\Rightarrow\\ y(1-2z)=0\\ \\Rightarrow\\ y=0\\ \\text{or}\\ z=\\frac12', 'Factor out y.'], ['\\cos x(1-2\\sin x)=0\\ \\Rightarrow\\ \\cos x=0\\ \\text{or}\\ \\sin x=\\frac12', 'Same strategy.'], ['x=\\frac{\\pi}{2},\\ \\frac{3\\pi}{2},\\ \\frac{\\pi}{6},\\ \\frac{5\\pi}{6}', '']]),
+      pt('d', [Sf('Solve the first equation for y and z'), N('x, any order', rad(x => tan(x) / cos(x) - tan(x)))], [['yz=y\\ \\Rightarrow\\ y(z-1)=0\\ \\Rightarrow\\ y=0\\ \\text{or}\\ z=1', 'Never divide by y: you would lose the y = 0 solution.'], ['\\tan x\\sec x-\\tan x=0\\ \\Rightarrow\\ \\tan x(\\sec x-1)=0', 'Same strategy.'], ['\\tan x=0\\ \\text{or}\\ \\sec x=1\\ (\\cos x=1)', ''], ['x=0,\\ \\pi,\\ 2\\pi', 'Both factors give x = 0 and 2π; tan x = 0 also gives π.']])], { pg: 436 }),
+    Q(5, 'p436_q5', [
+      p5('a  sin x cos x = 0', x => sin(x) * cos(x), [['\\sin x=0\\quad\\text{or}\\quad\\cos x=0', 'A product is 0 when one factor is 0.']]),
+      p5('b  sin x (cos x − 1) = 0', x => sin(x) * (cos(x) - 1), [['\\sin x=0\\quad\\text{or}\\quad\\cos x=1', '']]),
+      p5('c  (sin x + 1) cos x = 0', x => (sin(x) + 1) * cos(x), [['\\sin x=-1\\quad\\text{or}\\quad\\cos x=0', '']]),
+      p5('d  cos x (2 sin x − √3) = 0', x => cos(x) * (2 * sin(x) - S3), [['\\cos x=0\\quad\\text{or}\\quad\\sin x=\\frac{\\sqrt3}{2}', '']]),
+      p5('e  (√2 sin x − 1)(√2 sin x + 1) = 0', x => (S2 * sin(x) - 1) * (S2 * sin(x) + 1), [['\\sin x=\\frac{1}{\\sqrt2}\\quad\\text{or}\\quad\\sin x=-\\frac{1}{\\sqrt2}', '']]),
+      p5('f  (sin x − 1)(cos x + 1) = 0', x => (sin(x) - 1) * (cos(x) + 1), [['\\sin x=1\\quad\\text{or}\\quad\\cos x=-1', '']])], { pg: 436, note: 'Answers in degrees.' }),
+    Q(6, 'p436_q6', [
+      tw('a  (2 sin x − 1) cos x = 0', x => (2 * sin(x) - 1) * cos(x), [['\\sin x=\\frac12\\quad\\text{or}\\quad\\cos x=0', '']]),
+      tw('b  (sin x + 1)² = 0', x => (sin(x) + 1) ** 2, [['\\sin x+1=0\\ \\Rightarrow\\ \\sin x=-1', 'A squared factor gives one solution.']]),
+      tw('c  (2 cos x + √3) sin x = 0', x => (2 * cos(x) + S3) * sin(x), [['\\cos x=-\\frac{\\sqrt3}{2}\\quad\\text{or}\\quad\\sin x=0', '']]),
+      tw('d  (2 cos x − 1)(2 sin x + √3) = 0', x => (2 * cos(x) - 1) * (2 * sin(x) + S3), [['\\cos x=\\frac12\\quad\\text{or}\\quad\\sin x=-\\frac{\\sqrt3}{2}', 'The solutions overlap at 5π/3, so count it once.']]),
+      tw('e  (√2 cos x − 1)(√2 cos x + 1) = 0', x => (S2 * cos(x) - 1) * (S2 * cos(x) + 1), [['\\cos x=\\frac{1}{\\sqrt2}\\quad\\text{or}\\quad\\cos x=-\\frac{1}{\\sqrt2}', '']]),
+      tw('f  (sin x + 1)(cos x − 1) = 0', x => (sin(x) + 1) * (cos(x) - 1), [['\\sin x=-1\\quad\\text{or}\\quad\\cos x=1', '']])], { pg: 436, note: 'Answers in radians. π forms are fine.' }),
+    Q(7, 'p436_q7', [
+      tw('a  2cos²θ + cos θ − 1 = 0', t => 2 * cos(t) ** 2 + cos(t) - 1, [['(2\\cos\\theta-1)(\\cos\\theta+1)=0', 'Factor, like 2u² + u − 1.'], ['\\cos\\theta=\\frac12\\quad\\text{or}\\quad\\cos\\theta=-1', '']], { dec: 1 }),
+      tw('b  2sin²θ = 1 − sin θ', t => 2 * sin(t) ** 2 - 1 + sin(t), [['2\\sin^2\\theta+\\sin\\theta-1=0', 'Move everything to the left.'], ['(2\\sin\\theta-1)(\\sin\\theta+1)=0\\ \\Rightarrow\\ \\sin\\theta=\\frac12\\ \\text{or}\\ -1', '']], { dec: 1 }),
+      tw('c  cos²θ = 2 + cos θ', t => cos(t) ** 2 - 2 - cos(t), [['\\cos^2\\theta-\\cos\\theta-2=0\\ \\Rightarrow\\ (\\cos\\theta-2)(\\cos\\theta+1)=0', 'Move everything to the left, factor.'], ['\\cos\\theta=2\\ \\text{(impossible)}\\quad\\text{or}\\quad\\cos\\theta=-1', 'cos θ can never be 2. Reject it.']], { dec: 1 }),
+      tw('d  2sin²θ + 5 sin θ − 3 = 0', t => 2 * sin(t) ** 2 + 5 * sin(t) - 3, [['(2\\sin\\theta-1)(\\sin\\theta+3)=0', 'Factor.'], ['\\sin\\theta=\\frac12\\quad\\text{or}\\quad\\sin\\theta=-3\\ \\text{(impossible)}', 'Reject sin θ = −3.']], { dec: 1 }),
+      tw('e  3tan²θ − 2 tan θ = 1', t => 3 * tan(t) ** 2 - 2 * tan(t) - 1, [['3\\tan^2\\theta-2\\tan\\theta-1=0\\ \\Rightarrow\\ (3\\tan\\theta+1)(\\tan\\theta-1)=0', 'Move the 1 over, then factor.'], ['\\tan\\theta=-\\frac13\\quad\\text{or}\\quad\\tan\\theta=1', 'Tangent can be anything: both work.']], { dec: 1 }),
+      tw('f  12sin²θ + sin θ − 6 = 0', t => 12 * sin(t) ** 2 + sin(t) - 6, [['(3\\sin\\theta-2)(4\\sin\\theta+3)=0', 'Factor (or use the quadratic formula).'], ['\\sin\\theta=\\frac23\\quad\\text{or}\\quad\\sin\\theta=-\\frac34', 'Both are between −1 and 1.']], { dec: 1 })], { pg: 436, note: 'Answers to two decimal places, in radians.' }),
+    Q(8, 'p436_q8', [
+      tw('a  sec x csc x − 2 csc x = 0', x => 1 / cos(x) / sin(x) - 2 / sin(x), [['\\csc x(\\sec x-2)=0', 'Factor out csc x.'], ['\\csc x\\ne0\\ \\Rightarrow\\ \\sec x=2\\ \\Rightarrow\\ \\cos x=\\frac12', 'csc x is never 0, so only the second factor works.']]),
+      tw('b  3 sec²x − 4 = 0', x => 3 / cos(x) ** 2 - 4, [['\\sec^2x=\\frac43\\ \\Rightarrow\\ \\cos^2x=\\frac34', 'Isolate, then take the reciprocal.'], ['\\cos x=\\pm\\frac{\\sqrt3}{2}', 'Two signs: four solutions.']]),
+      tw('c  2 sin x sec x − 2√3 sin x = 0', x => 2 * sin(x) / cos(x) - 2 * S3 * sin(x), [['2\\sin x(\\sec x-\\sqrt3)=0', 'Factor out 2 sin x.'], ['\\sin x=0\\quad\\text{or}\\quad\\sec x=\\sqrt3\\ \\Rightarrow\\ \\cos x=\\frac{1}{\\sqrt3}\\approx0.577', 'This second case is not a special angle: use the calculator.']], { dec: 1, label: 'solutions to 2 decimals, any order', last: 'x = 0, π, 2π from sin x = 0, and 0.96 and 5.33 from cos x = 1/√3.' }),
+      tw('d  2 cot x + sec²x = 0', x => 2 / tan(x) + 1 / cos(x) ** 2, [['\\frac{2}{\\tan x}+1+\\tan^2x=0', 'cot x = 1 / tan x and sec²x = 1 + tan²x, so everything is in tan x.'], ['2+\\tan x+\\tan^3x=0', 'Multiply through by tan x.'], ['(\\tan x+1)(\\tan^2x-\\tan x+2)=0', 'Factor: tan x = −1 makes it 0, so (tan x + 1) is a factor.'], ['\\tan x=-1', 'The quadratic factor has no real roots: its discriminant is 1 − 8 < 0. Quadrants 2 and 4.']]),
+      tw('e  cot x csc²x = 2 cot x', x => 1 / tan(x) / sin(x) ** 2 - 2 / tan(x), [['\\cot x(\\csc^2x-2)=0', 'Factor out cot x.'], ['\\cot x=0\\quad\\text{or}\\quad\\csc^2x=2\\ \\Rightarrow\\ \\sin^2x=\\frac12', '']]),
+      tw('f  3 tan³x − tan x = 0', x => 3 * tan(x) ** 3 - tan(x), [['\\tan x(3\\tan^2x-1)=0', 'Factor out tan x.'], ['\\tan x=0\\quad\\text{or}\\quad\\tan x=\\pm\\frac{1}{\\sqrt3}', '']])], { pg: 436, note: 'In c and d the solutions are not special angles. Use two decimals.' }),
+    Q(9, 'p437_q9', [
+      pt('a  5cos 2x − cos x + 3 = 0', [N('solutions to 2 decimals, any order', q9s[0].map(x => +x.toFixed(2)))], [['5(2\\cos^2x-1)-\\cos x+3=0', 'Use cos 2x = 2cos²x − 1 so everything is in cos x.'], ['10\\cos^2x-\\cos x-2=0\\ \\Rightarrow\\ (5\\cos x+2)(2\\cos x-1)=0', 'Expand, then factor.'], ['\\cos x=-\\frac25\\quad\\text{or}\\quad\\cos x=\\frac12', ''], [`x=${join(q9s[0], x => x.toFixed(2))}`, 'Quadrants 2 and 3 for −2/5, quadrants 1 and 4 for 1/2.']]),
+      pt('b  10cos 2x − 8 cos x + 1 = 0', [N('solutions to 2 decimals, any order', q9s[1].map(x => +x.toFixed(2)))], [['10(2\\cos^2x-1)-8\\cos x+1=0', 'cos 2x = 2cos²x − 1.'], ['20\\cos^2x-8\\cos x-9=0', 'Expand and collect.'], ['\\cos x=\\frac{8\\pm\\sqrt{64+720}}{40}=\\frac{8\\pm28}{40}', 'Quadratic formula: √784 = 28.'], ['\\cos x=0.9\\quad\\text{or}\\quad\\cos x=-0.5', ''], [`x=${join(q9s[1], x => x.toFixed(2))}`, 'cos x = 0.9 in quadrants 1 and 4; cos x = −0.5 in quadrants 2 and 3.']]),
+      pt('c  4cos 2x + 10 sin x − 7 = 0', [N('solutions to 2 decimals, any order', q9s[2].map(x => +x.toFixed(2)))], [['4(1-2\\sin^2x)+10\\sin x-7=0', 'Use cos 2x = 1 − 2sin²x so everything is in sin x.'], ['8\\sin^2x-10\\sin x+3=0\\ \\Rightarrow\\ (4\\sin x-3)(2\\sin x-1)=0', 'Expand, rearrange, factor.'], ['\\sin x=\\frac34\\quad\\text{or}\\quad\\sin x=\\frac12', ''], [`x=${join(q9s[2], x => x.toFixed(2))}`, 'Both positive: quadrants 1 and 2.']]),
+      pt('d  −2cos 2x = 2 sin x', [N('solutions to 2 decimals, any order', q9s[3].map(x => +x.toFixed(2)))], [['-2(1-2\\sin^2x)=2\\sin x', 'cos 2x = 1 − 2sin²x.'], ['4\\sin^2x-2\\sin x-2=0\\ \\Rightarrow\\ 2\\sin^2x-\\sin x-1=0', 'Rearrange, divide by 2.'], ['(2\\sin x+1)(\\sin x-1)=0\\ \\Rightarrow\\ \\sin x=-\\frac12\\ \\text{or}\\ \\sin x=1', 'Factor.'], [`x=${join(q9s[3], x => x.toFixed(2))}`, 'sin x = −1/2 in quadrants 3 and 4; sin x = 1 at π/2.']])], { pg: 437, note: 'Answers to two decimal places, in radians.' }),
+    Q(13, 'p437_q13', [pt('', [N('endpoints of the intervals, any order', d13.map(x => +x.toFixed(2)))], [['h(d)<0:\\quad4\\cos^2d-1<0', 'Below sea level means the height is negative.'], ['\\cos^2d<\\frac14\\ \\Rightarrow\\ -\\frac12<\\cos d<\\frac12', 'Isolate, then take the square root: both signs.'], [`\\frac{\\pi}{3}<d<\\frac{2\\pi}{3}\\ \\ \\text{and}\\ \\ \\frac{4\\pi}{3}<d<\\frac{5\\pi}{3}`, 'The cos curve is between −1/2 and 1/2 around π/2 and 3π/2.'], [`${d13[0].toFixed(2)}<d<${d13[1].toFixed(2)}\\ \\text{km}\\ \\ \\text{and}\\ \\ ${d13[2].toFixed(2)}<d<${d13[3].toFixed(2)}\\ \\text{km}`, 'Natasha is below sea level on these two stretches.']])], { pg: 437, note: 'Give the four endpoints, in kilometres, to two decimals.' }),
+    Q(14, 'p437_q14', [eq('', x => 6 * sin(x) ** 2 - 17 * cos(x) - 11, [['6(1-\\cos^2x)=17\\cos x+11', 'Use sin²x = 1 − cos²x so everything is in cos x.'], ['6\\cos^2x+17\\cos x+5=0', 'Rearrange.'], ['(3\\cos x+1)(2\\cos x+5)=0\\ \\Rightarrow\\ \\cos x=-\\frac13\\ \\text{or}\\ \\cos x=-\\frac52', 'Factor.'], ['\\cos x=-\\frac52\\text{ is impossible}', 'cos x is never below −1. Reject it.']], { dec: 1, label: 'solutions to 2 decimals, any order', last: 'Quadrants 2 and 3, since cos x = −1/3 is negative.' })], { pg: 437 }),
+    Q(19, 'p437_q19', [eq('', x => 3 * tan(2 * x) ** 2 - 1, [['3\\tan^22x=1\\ \\Rightarrow\\ \\tan2x=\\pm\\frac{1}{\\sqrt3}', 'Isolate, then take the square root.'], ['0^\\circ\\le x\\le360^\\circ\\ \\Rightarrow\\ 0^\\circ\\le2x\\le720^\\circ', 'Two turns for 2x.'], ['2x=30^\\circ,150^\\circ,210^\\circ,330^\\circ,390^\\circ,510^\\circ,570^\\circ,690^\\circ', 'α = 30° in all four quadrants, then again on the second turn. Halve every one for x:']], { deg: 1 })], { pg: 437 }),
+  ] });
+}
+
+;
 /* ---------- textbook questions: the page. Crop of the question, then you answer each part first; working only after an attempt. ---------- */
 const TBUI = (() => {
   const tbs = () => (ST.tb ||= {}), done = id => tbs()[id] === 1, el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
@@ -6660,7 +6803,7 @@ const TBUI = (() => {
     status = () => { count.textContent = `${nDone(S)} of ${nParts(S)} done`; S.qs.forEach(q => { const j = jump.querySelector(`[data-n="${q.n}"]`); j && j.classList.toggle('got', q.parts.every((p, k) => done(`${S.l}:${q.n}:${k}`))); }); };
     S.qs.forEach(q => {
       const sec = el('section', 'tb-q'); sec.id = `tb-q${q.n}`;
-      const g = el('div', 'tb-ghead', `<span>p. ${S.pg} · ${S.n}</span><h2>${q.n}</h2>`); sec.append(g);
+      const g = el('div', 'tb-ghead', `<span>p. ${q.pg || S.pg} · ${S.n}</span><h2>${q.n}</h2>`); sec.append(g);
       const fig = el('figure', 'tb-fig'); const im = el('img'); im.src = `${location.pathname.replace(/\/?(index\.html)?$/, '')}/tb/${q.img}.webp`; im.alt = `Textbook question ${q.n} on page ${S.pg}`; im.loading = 'lazy'; im.onclick = () => fig.classList.toggle('zoom'); fig.append(im, el('figcaption', '', 'Tap the picture to enlarge')); sec.append(fig);
       if (q.note) sec.append(el('p', 'tb-note', q.note));
       const ps = el('div', 'tb-parts'); q.parts.forEach((p, k) => ps.append(part(S, q, p, k))); sec.append(ps);
