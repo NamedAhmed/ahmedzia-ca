@@ -288,7 +288,7 @@ function tbLesson(arg) {
   const pills = S.qs.map((x, j) => `<a href="${go(j)}" class="${j === i ? 'on' : ''}${qGot(S, j) ? ' got' : qTry(S, j) ? ' tried' : ''}">${x.n}</a>`).join('');
   app.className = `page tbpage c${S.l}`;
   app.innerHTML = `${bar(`${S.n} ${S.title}`, '<span class="cnt"></span>', '#tb')}<nav class="jump">${pills}</nav>
-  <main class="tbq"><section class="pic"><div class="qh"><b>Question ${q.n}</b><span>p. ${q.pg}</span></div><figure class="fig"><img alt="Textbook question ${q.n}, page ${q.pg}" src="tb/${q.img}.webp"></figure>${q.note ? `<p class="qnote">${q.note}</p>` : ''}</section><section class="ans"></section></main>
+  <main class="tbq"><section class="pic"><div class="qh"><b>Question ${q.n}</b><span>p. ${q.pg}</span></div><figure class="fig"><img alt="Textbook question ${q.n}, page ${q.pg}" src="${location.pathname.replace(/\/?(index\.html)?$/, '')}/tb/${q.img}.webp"></figure>${q.note ? `<p class="qnote">${q.note}</p>` : ''}</section><section class="ans"></section></main>
   <footer class="nav">${i ? `<a class="btn" href="${go(i - 1)}">← Question ${S.qs[i - 1].n}</a>` : '<span></span>'}<span class="pos">${i + 1} of ${S.qs.length}</span>${S.qs[i + 1] ? `<a class="btn main" href="${go(i + 1)}">Question ${S.qs[i + 1].n} →</a>` : nextS ? `<a class="btn main" href="#tb/${nextS.l}">${nextS.n} ${nextS.title} →</a>` : '<a class="btn main" href="#tb">All lessons</a>'}</footer>`;
   const ans = $('.ans'), status = () => { $('.cnt').textContent = `${nGotOf(S)} of ${nPartsOf(S)} done`; const a = $('.jump a.on'); if (a) a.className = 'on' + (qGot(S, i) ? ' got' : ''); };
   q.parts.forEach((p, k) => ans.append(partUI(p, tbid(S, i, k), status)));
