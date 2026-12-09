@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000">
+<title>Background remover — Ahmedzia</title><link rel="stylesheet" href="../shared.css">
+<style>
+#stage{position:relative;display:inline-block;max-width:100%;touch-action:none;line-height:0}
+#view{max-width:100%;max-height:70vh;cursor:crosshair}
+.seg button.on{background:#fff;color:#000;border-color:#fff}
+</style></head>
+<body><main>
+<nav class="top"><a href="../">← tools</a></nav>
+<h1>background remover</h1>
+<p class="sub">runs on your device. first run of a model downloads it once, then it is cached.</p>
+
+<div class="row">
+  <label>quality
+    <select id="model">
+      <option value="fast">fast · MODNet · ~13 MB</option>
+      <option value="balanced" selected>balanced · RMBG-1.4 · ~88 MB</option>
+      <option value="best">best · BiRefNet lite · ~115 MB (needs WebGPU)</option>
+      <option value="max">max · BiRefNet · ~490 MB (needs WebGPU)</option>
+    </select>
+  </label>
+  <span class="dim" id="dev"></span>
+</div>
+<div class="drop" id="drop">drop an image, paste one, or <label class="btn" style="display:inline-block;cursor:pointer">choose file<input id="file" type="file" accept="image/*" hidden></label></div>
+
+<div id="work" hidden>
+  <div class="row">
+    <button id="run" class="primary">remove background</button>
+    <span id="status" class="dim"></span>
+  </div>
+  <div class="bar" id="barwrap" hidden><i id="bar"></i></div>
+
+  <div id="tools" hidden>
+    <div class="row seg">
+      <button id="bRestore" class="on">brush: restore</button>
+      <button id="bErase">brush: erase</button>
+      <label>size <input id="size" type="range" min="4" max="200" value="40"></label>
+      <label>feather <input id="soft" type="range" min="0" max="100" value="30"></label>
+    </div>
+    <div class="row">
+      <label>background
+        <select id="bgmode"><option value="none">transparent</option><option value="#ffffff">white</option><option value="#000000">black</option><option value="custom">custom</option></select>
+      </label>
+      <input id="bgcolor" type="color" value="#3b82f6" hidden>
+      <button id="reset">reset mask</button>
+      <button id="dl" class="primary">download png</button>
+    </div>
+  </div>
+  <div id="stage" class="checker"><canvas id="view"></canvas></div>
+</div>
+<p class="hint">tip: use "restore" to paint back hair or edges the model cut, "erase" to remove leftovers.</p>
+</main>
+
+<script type="module">
+import { getWorker, call } from '../ml.js';
+
+const MODELS = {
+  fast:     { id: 'Xenova/modnet',                     gpu: 'fp16', cpu: 'q8' },
+  balanced: { id: 'briaai/RMBG-1.4',                   gpu: 'fp16', cpu: 'q8' },
+  best:     { id: 'onnx-community/BiRefNet_lite-ONNX', gpu: 'fp16', cpu: null },
+  max:      { id: 'onnx-community/BiRefNet-ONNX',      gpu: 'fp16', cpu: null }
+};
+const $ = id => document.getElementById(id);
+const hasGPU = !!navigator.gpu && !location.search.includes('cpu');
+$('dev').textContent = hasGPU ? 'WebGPU available (fast)' : 'no WebGPU: using CPU (slower)';
+if (!hasGPU) ['best', 'max'].forEach(v => $('model').querySelector(`[value=${v}]`).disabled = true);
+
+let src = null;                 // original image as canvas
+let mask = null;                // canvas, alpha = keep
+let view = $('view'), vctx = view.getContext('2d');
+let brush = 'restore', drawing = false;
+
+function setStatus(t, err) { $('status').textContent = t; $('status').className = err ? 'err' : 'dim'; }
+
+async function loadFile(f) {
+  if (!f || !f.type.startsWith('image/')) return;
+  const bmp = await createImageBitmap(f);
+  src = document.createElement('canvas'); src.width = bmp.width; src.height = bmp.height;
+  src.getContext('2d').drawImage(bmp, 0, 0);
+  mask = null;
+  view.width = src.width; view.height = src.height;
+  vctx.drawImage(src, 0, 0);
+  $('work').hidden = false; $('tools').hidden = true;
+  setStatus(`${src.width} × ${src.height}`);
+}
+$('file').onchange = e => loadFile(e.target.files[0]);
+['dragover','dragenter'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave','drop'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+$('drop').addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) loadFile(f); });
+
+const onDl = (l, t) => { $('barwrap').hidden = false; $('bar').style.width = (100 * l / t) + '%'; setStatus(`downloading model ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); };
+
+// try each device in order for a model; returns {alpha,width,height}
+async function segment(key, url) {
+  const m = MODELS[key], devices = hasGPU ? ['webgpu', 'wasm'] : ['wasm'];
+  let last;
+  for (const device of devices) {
+    const dtype = device === 'webgpu' ? m.gpu : m.cpu;
+    if (!dtype) continue;
+    const wkey = key + ':' + device;
+    try {
+      await getWorker(wkey, { task: 'bg', model: m.id, device, dtype }, onDl);
+      $('barwrap').hidden = true; setStatus('removing background…');
+      return await call(wkey, { url });
+    } catch (e) { console.warn(wkey, 'failed:', e.message); last = e; setStatus(device === 'webgpu' ? 'webgpu failed, retrying on cpu…' : 'failed'); }
+  }
+  throw last || new Error('this model needs WebGPU');
+}
+
+$('run').onclick = async () => {
+  if (!src) return;
+  $('run').disabled = true; $('bar').style.width = '0'; $('barwrap').hidden = false;
+  const url = URL.createObjectURL(await new Promise(r => src.toBlob(r, 'image/png')));
+  try {
+    let key = $('model').value, fellBack = false, res;
+    const t0 = performance.now();
+    try { res = await segment(key, url); }
+    catch (e) {
+      if (key === 'best' || key === 'max') { fellBack = true; key = 'balanced'; setStatus('that model does not fit this device, using balanced…'); res = await segment(key, url); }
+      else throw e;
+    }
+    mask = document.createElement('canvas'); mask.width = res.width; mask.height = res.height;
+    const mctx = mask.getContext('2d'), d = mctx.createImageData(res.width, res.height);
+    for (let i = 0; i < res.alpha.length; i++) d.data[i * 4 + 3] = res.alpha[i];
+    mctx.putImageData(d, 0, 0);
+    if (mask.width !== src.width) { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(mask, 0, 0, src.width, src.height); mask = c; }
+    mask0 = copyCanvas(mask);
+    render();
+    $('tools').hidden = false;
+    setStatus(`done in ${((performance.now() - t0) / 1000).toFixed(1)} s` + (fellBack ? ' (fell back to balanced: your GPU cannot run the selected model)' : ''));
+  } catch (e) { console.error(e); setStatus(String(e.message || e), true); }
+  URL.revokeObjectURL(url);
+  $('run').disabled = false; $('barwrap').hidden = true;
+};
+
+let mask0 = null;
+function copyCanvas(c) { const n = document.createElement('canvas'); n.width = c.width; n.height = c.height; n.getContext('2d').drawImage(c, 0, 0); return n; }
+
+function render() {
+  if (!mask) return;
+  vctx.globalCompositeOperation = 'source-over';
+  vctx.clearRect(0, 0, view.width, view.height);
+  const mode = $('bgmode').value;
+  if (mode !== 'none') { vctx.fillStyle = mode === 'custom' ? $('bgcolor').value : mode; vctx.fillRect(0, 0, view.width, view.height); }
+  const layer = document.createElement('canvas'); layer.width = view.width; layer.height = view.height;
+  const l = layer.getContext('2d');
+  l.drawImage(src, 0, 0);
+  l.globalCompositeOperation = 'destination-in';
+  l.drawImage(mask, 0, 0);
+  vctx.drawImage(layer, 0, 0);
+}
+
+function pos(e) {
+  const r = view.getBoundingClientRect();
+  return [(e.clientX - r.left) * view.width / r.width, (e.clientY - r.top) * view.height / r.height];
+}
+function stroke(x, y) {
+  const s = Number($('size').value) * view.width / view.getBoundingClientRect().width;
+  const hard = 1 - Number($('soft').value) / 100;
+  const m = mask.getContext('2d');
+  const g = m.createRadialGradient(x, y, s * hard / 2, x, y, s / 2);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  m.globalCompositeOperation = brush === 'restore' ? 'source-over' : 'destination-out';
+  m.fillStyle = g; m.beginPath(); m.arc(x, y, s / 2, 0, 7); m.fill();
+  m.globalCompositeOperation = 'source-over';
+}
+view.addEventListener('pointerdown', e => { if (!mask) return; drawing = true; view.setPointerCapture(e.pointerId); stroke(...pos(e)); render(); });
+view.addEventListener('pointermove', e => { if (!drawing) return; stroke(...pos(e)); render(); });
+['pointerup', 'pointercancel'].forEach(ev => view.addEventListener(ev, () => drawing = false));
+
+$('bRestore').onclick = () => { brush = 'restore'; $('bRestore').classList.add('on'); $('bErase').classList.remove('on'); };
+$('bErase').onclick = () => { brush = 'erase'; $('bErase').classList.add('on'); $('bRestore').classList.remove('on'); };
+$('bgmode').onchange = () => { $('bgcolor').hidden = $('bgmode').value !== 'custom'; render(); };
+$('bgcolor').oninput = render;
+$('reset').onclick = () => { if (!mask0) return; const m = mask.getContext('2d'); m.globalCompositeOperation = 'copy'; m.drawImage(mask0, 0, 0); m.globalCompositeOperation = 'source-over'; render(); };
+$('dl').onclick = () => view.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'cutout.png'; a.click(); }, 'image/png');
+</script></body></html>

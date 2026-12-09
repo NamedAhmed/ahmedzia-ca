@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000">
+<title>File share — Ahmedzia</title><link rel="stylesheet" href="../shared.css">
+<style>
+.code{font-size:2rem;letter-spacing:.15em}
+.dev{display:flex;gap:10px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0;flex-wrap:wrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#555;margin-right:8px}.dot.on{background:#8e8}
+.item{border-top:1px solid var(--line);padding:8px 0}
+.item .meta{color:var(--dim);font-size:13px}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+</style></head>
+<body><main>
+<nav class="top"><a href="../">← tools</a></nav>
+<h1>file share</h1>
+<p class="sub">send files and text straight between your devices. no upload, no size limit, as fast as your network (same wifi is fastest). both devices need this page open.</p>
+
+<div class="box">
+  <div class="dim">this device</div>
+  <div class="code" id="code">…</div>
+  <div class="row"><input id="name" type="text" placeholder="name this device (e.g. laptop)" maxlength="24"><span class="hint" id="signal"></span></div>
+</div>
+
+<h2>devices</h2>
+<div id="devs"></div>
+<div class="row"><input id="peer" type="text" placeholder="other device's code" maxlength="8" autocapitalize="characters" style="text-transform:uppercase"><button id="add" class="primary">connect</button></div>
+<p class="hint">enter the code once. it is remembered and reconnects automatically whenever both pages are open.</p>
+
+<h2>send</h2>
+<div class="drop" id="drop">drop files here, paste a file or text, or <label class="btn" style="display:inline-block;cursor:pointer">choose files<input id="files" type="file" multiple hidden></label></div>
+<div class="row"><textarea id="text" placeholder="type or paste text to send" style="min-height:70px"></textarea></div>
+<div class="row"><button id="sendtext">send text</button><span class="hint" id="target"></span></div>
+
+<h2>received and sent</h2>
+<div id="log"><p class="hint">nothing yet.</p></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const PREFIX = 'azca-share-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', CHUNK = 64 * 1024, HIGH = 8 * 1024 * 1024;
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
+let myCode = store.get('share.code') || Array.from(crypto.getRandomValues(new Uint8Array(6)), b => ALPHA[b % 32]).join('');
+store.set('share.code', myCode);
+let paired = store.get('share.paired', {});          // code -> name
+const conns = {};                                     // code -> DataConnection
+const incoming = {};                                  // transfer id -> {meta, chunks, got, el}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const size = n => n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e3).toFixed(0) + ' KB';
+const myName = () => $('name').value.trim() || navigator.userAgentData?.platform || 'device';
+
+$('code').textContent = myCode;
+$('name').value = store.get('share.name', '');
+$('name').oninput = () => { store.set('share.name', $('name').value); Object.values(conns).forEach(c => c.open && c.send(JSON.stringify({ t: 'hello', name: myName() }))); };
+
+/* ----- connection ----- */
+let peer;
+function start() {
+  peer = new Peer(PREFIX + myCode, { debug: 0 });
+  peer.on('open', () => { $('signal').textContent = 'online'; Object.keys(paired).forEach(connect); });
+  peer.on('disconnected', () => { $('signal').textContent = 'reconnecting…'; peer.reconnect(); });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { $('signal').textContent = 'this code is open in another tab'; }
+    else if (e.type === 'peer-unavailable') { const m = /azca-share-([A-Z0-9]+)/.exec(e.message); if (m) setState(m[1], false); }
+    else $('signal').textContent = e.type;
+  });
+  peer.on('connection', c => wire(c, c.peer.slice(PREFIX.length)));
+}
+function connect(code) {
+  if (code === myCode || (conns[code] && conns[code].open)) return;
+  const c = peer.connect(PREFIX + code, { reliable: true, serialization: 'raw' });
+  wire(c, code);
+}
+function wire(c, code) {
+  c.on('open', () => {
+    conns[code] = c; if (!paired[code]) { paired[code] = code; store.set('share.paired', paired); }
+    c.send(JSON.stringify({ t: 'hello', name: myName() })); renderDevs();
+  });
+  c.on('data', d => onData(code, d));
+  c.on('close', () => { if (conns[code] === c) delete conns[code]; renderDevs(); setTimeout(() => peer && !peer.destroyed && paired[code] && connect(code), 4000); });
+  c.on('error', () => renderDevs());
+}
+function setState() { renderDevs(); }
+function renderDevs() {
+  const el = $('devs'); const codes = Object.keys(paired);
+  el.innerHTML = codes.length ? '' : '<p class="hint">no devices yet.</p>';
+  for (const code of codes) {
+    const on = conns[code]?.open;
+    const row = document.createElement('div'); row.className = 'dev';
+    row.innerHTML = `<span><span class="dot ${on ? 'on' : ''}"></span>${esc(paired[code])} <span class="dim">${code}</span></span><span></span>`;
+    const box = row.lastChild;
+    const sel = document.createElement('label'); sel.innerHTML = `<input type="checkbox" data-c="${code}" ${targets.has(code) || !targets.size ? 'checked' : ''}> send here `; box.appendChild(sel);
+    sel.firstChild.onchange = e => { e.target.checked ? targets.add(code) : targets.delete(code); targets.size || 0; updateTarget(); };
+    const rm = document.createElement('button'); rm.textContent = 'forget'; rm.onclick = () => { conns[code]?.close(); delete paired[code]; store.set('share.paired', paired); renderDevs(); }; box.appendChild(rm);
+    el.appendChild(row);
+  }
+  updateTarget();
+}
+const targets = new Set();
+function activeTargets() {
+  const boxes = [...document.querySelectorAll('[data-c]')].filter(b => b.checked).map(b => b.dataset.c);
+  return boxes.filter(c => conns[c]?.open).map(c => conns[c]);
+}
+function updateTarget() { const n = activeTargets().length; $('target').textContent = n ? `will send to ${n} device${n > 1 ? 's' : ''}` : 'no connected device selected'; }
+$('add').onclick = () => { const c = $('peer').value.trim().toUpperCase(); if (c.length !== 6) return; if (!paired[c]) { paired[c] = c; store.set('share.paired', paired); } $('peer').value = ''; connect(c); renderDevs(); };
+$('peer').addEventListener('keydown', e => e.key === 'Enter' && $('add').click());
+
+/* ----- receiving ----- */
+function onData(code, d) {
+  if (typeof d !== 'string') {                          // binary chunk: first 8 bytes = transfer id
+    const dv = new DataView(d instanceof ArrayBuffer ? d : d.buffer, d.byteOffset || 0);
+    const id = String(dv.getUint32(0)), t = incoming[id]; if (!t) return;
+    const buf = (d instanceof ArrayBuffer ? d : d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)).slice(8);
+    t.chunks.push(buf); t.got += buf.byteLength; t.prog(t.got / t.meta.size, 'receiving'); return;
+  }
+  const m = JSON.parse(d);
+  if (m.t === 'hello') { if (paired[code] !== m.name) { paired[code] = m.name; store.set('share.paired', paired); renderDevs(); } }
+  else if (m.t === 'text') addText(m.text, 'from ' + paired[code], true);
+  else if (m.t === 'start') { const el = addItem(`${esc(m.name)}`, `${size(m.size)} · from ${esc(paired[code])}`); incoming[m.id] = { meta: m, chunks: [], got: 0, prog: el.prog }; }
+  else if (m.t === 'end') { const t = incoming[m.id]; if (!t) return; const url = URL.createObjectURL(new Blob(t.chunks, { type: t.meta.type })); delete incoming[m.id]; t.prog(1, 'done', { url, name: t.meta.name }); }
+}
+
+/* ----- sending ----- */
+async function sendFile(f) {
+  const cs = activeTargets(); if (!cs.length) return alert('no connected device selected');
+  const id = (Math.random() * 4e9) >>> 0;
+  const el = addItem(esc(f.name), `${size(f.size)} · sending to ${cs.length} device${cs.length > 1 ? 's' : ''}`);
+  const start = JSON.stringify({ t: 'start', id, name: f.name, size: f.size, type: f.type });
+  cs.forEach(c => c.send(start));
+  const t0 = performance.now();
+  for (let off = 0; off < f.size; off += CHUNK) {
+    const body = await f.slice(off, off + CHUNK).arrayBuffer();
+    const out = new Uint8Array(8 + body.byteLength); new DataView(out.buffer).setUint32(0, id); out.set(new Uint8Array(body), 8);
+    for (const c of cs) {
+      while (c.dataChannel.bufferedAmount > HIGH) await new Promise(r => setTimeout(r, 10));
+      c.send(out.buffer);
+    }
+    const done = Math.min(1, (off + CHUNK) / f.size), rate = (off + CHUNK) / ((performance.now() - t0) / 1000);
+    el.prog(done, `sending · ${size(rate)}/s`);
+  }
+  cs.forEach(c => c.send(JSON.stringify({ t: 'end', id })));
+  el.prog(1, 'sent');
+}
+function sendText(txt) {
+  const cs = activeTargets(); if (!cs.length) return alert('no connected device selected');
+  cs.forEach(c => c.send(JSON.stringify({ t: 'text', text: txt }))); addText(txt, 'sent', false);
+}
+$('sendtext').onclick = () => { const t = $('text').value; if (!t) return; sendText(t); $('text').value = ''; };
+$('files').onchange = async e => { for (const f of e.target.files) await sendFile(f); e.target.value = ''; };
+['dragover', 'dragenter'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+$('drop').addEventListener('drop', async e => { for (const f of e.dataTransfer.files) await sendFile(f); });
+addEventListener('paste', async e => { if (document.activeElement === $('text')) return; const fs = [...(e.clipboardData?.files || [])]; if (fs.length) for (const f of fs) await sendFile(f); else { const t = e.clipboardData?.getData('text'); if (t) sendText(t); } });
+
+/* ----- log ----- */
+function addItem(title, meta) {
+  if ($('log').querySelector('p.hint')) $('log').innerHTML = '';
+  const d = document.createElement('div'); d.className = 'item';
+  d.innerHTML = `<div>${title}</div><div class="meta"></div><div class="bar"><i></i></div><div class="act"></div>`;
+  $('log').prepend(d);
+  const m = d.querySelector('.meta'), i = d.querySelector('i');
+  const prog = (f, label, file) => { i.style.width = f * 100 + '%'; m.textContent = `${meta.replace(/<[^>]+>/g, '')} · ${label}`; if (file) { d.querySelector('.bar').remove(); d.querySelector('.act').innerHTML = `<a href="${file.url}" download="${esc(file.name)}">download</a>`; } };
+  prog(0, 'starting'); return { prog };
+}
+function addText(txt, meta, incomingFlag) {
+  if ($('log').querySelector('p.hint')) $('log').innerHTML = '';
+  const d = document.createElement('div'); d.className = 'item';
+  d.innerHTML = `<div class="meta">text · ${esc(meta)}</div><div class="txt">${esc(txt)}</div><button>copy</button>`;
+  d.querySelector('button').onclick = async e => { await navigator.clipboard.writeText(txt); e.target.textContent = 'copied'; setTimeout(() => e.target.textContent = 'copy', 1000); };
+  $('log').prepend(d);
+  if (incomingFlag) navigator.clipboard?.writeText(txt).catch(() => {});
+}
+
+renderDevs(); start();
+</script></body></html>

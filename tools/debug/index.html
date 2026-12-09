@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000">
+<title>Debug — Ahmedzia</title><link rel="stylesheet" href="../shared.css">
+<style>
+.k{color:var(--dim)} details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;padding:6px 0}
+.fs{position:fixed;inset:0;z-index:9;display:none;align-items:center;justify-content:center;font-size:14px;color:#888;cursor:pointer}
+.live{font-variant-numeric:tabular-nums}
+video.prev{width:260px;background:#111;border:1px solid var(--line)}
+.m{display:inline-block;height:10px;background:#fff;vertical-align:middle}
+#kb{min-height:3em}
+</style></head>
+<body><main>
+<nav class="top"><a href="../">← tools</a></nav>
+<h1>debug</h1>
+<p class="sub">everything this browser on this device exposes, with tests. browsers hide some things until you click: those have buttons.</p>
+<div class="row"><button id="expand">expand all</button><button id="copy">copy report (json)</button><button id="save">download report</button><button id="refresh">refresh</button></div>
+<div id="out"></div>
+<div class="fs" id="fs">click or press any key to exit</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const out = $('out');
+const report = {};
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const val = v => v === undefined ? 'n/a' : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const safe = async f => { try { return await f(); } catch (e) { return 'error: ' + (e.message || e); } };
+
+function section(title) {
+  const d = document.createElement('details'); d.innerHTML = `<summary>${esc(title)}</summary><div class="body"></div>`;
+  out.appendChild(d); return d.querySelector('.body');
+}
+function table(el, obj) {
+  const t = document.createElement('table');
+  t.innerHTML = Object.entries(obj).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(val(v))}</td></tr>`).join('');
+  el.appendChild(t); return t;
+}
+function btn(el, label, fn) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => fn(b); el.appendChild(b); el.appendChild(document.createTextNode(' ')); return b; }
+const log = (el, text) => { let p = el.querySelector('.log'); if (!p) { p = document.createElement('pre'); p.className = 'log hint'; el.appendChild(p); } p.textContent = text; };
+
+/* ---------- system ---------- */
+async function system() {
+  const b = section('system'), n = navigator;
+  const uad = n.userAgentData ? await safe(() => n.userAgentData.getHighEntropyValues(['architecture', 'bitness', 'model', 'platformVersion', 'fullVersionList', 'wow64'])) : null;
+  const o = {
+    userAgent: n.userAgent, platform: n.platform, vendor: n.vendor, 'userAgentData brands': n.userAgentData?.brands, mobile: n.userAgentData?.mobile,
+    'high-entropy hints': uad, languages: n.languages, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    'utc offset (min)': -new Date().getTimezoneOffset(), 'cpu logical cores': n.hardwareConcurrency, 'device memory (GB, capped at 8)': n.deviceMemory,
+    online: n.onLine, 'cookies enabled': n.cookieEnabled, 'do not track': n.doNotTrack, 'secure context': isSecureContext,
+    'cross-origin isolated': crossOriginIsolated, 'pdf viewer': n.pdfViewerEnabled, webdriver: n.webdriver, standalone: matchMedia('(display-mode: standalone)').matches,
+    'page visibility': document.visibilityState, 'page location': location.href, referrer: document.referrer || '(none)'
+  };
+  report.system = o; table(b, o);
+}
+
+/* ---------- display ---------- */
+async function display() {
+  const b = section('display & screens');
+  const s = screen, mm = q => matchMedia(q).matches;
+  const o = {
+    'screen size': `${s.width} × ${s.height}`, 'available size': `${s.availWidth} × ${s.availHeight}`, 'window inner': `${innerWidth} × ${innerHeight}`,
+    'window outer': `${outerWidth} × ${outerHeight}`, 'device pixel ratio': devicePixelRatio, 'physical pixels': `${Math.round(s.width * devicePixelRatio)} × ${Math.round(s.height * devicePixelRatio)}`,
+    'color depth': s.colorDepth, orientation: s.orientation && `${s.orientation.type} ${s.orientation.angle}°`,
+    'color gamut': ['rec2020', 'p3', 'srgb'].find(g => mm(`(color-gamut: ${g})`)), hdr: mm('(dynamic-range: high)'), 'video hdr': mm('(video-dynamic-range: high)'),
+    'prefers dark': mm('(prefers-color-scheme: dark)'), 'reduced motion': mm('(prefers-reduced-motion: reduce)'), 'high contrast': mm('(prefers-contrast: more)'),
+    'pointer': ['fine', 'coarse', 'none'].find(p => mm(`(pointer: ${p})`)), 'hover': mm('(hover: hover)'), 'max touch points': navigator.maxTouchPoints,
+    'visual viewport scale': visualViewport?.scale, 'fullscreen available': !!document.fullscreenEnabled
+  };
+  const t = table(b, o);
+  const hz = t.insertRow(); hz.innerHTML = '<td>refresh rate</td><td class="live">measuring…</td>';
+  const frames = []; let last;
+  await Promise.race([sleep(2500), new Promise(res => { const f = ts => { if (last) frames.push(ts - last); last = ts; frames.length < 90 ? requestAnimationFrame(f) : res(); }; requestAnimationFrame(f); })]);
+  frames.sort((a, b) => a - b); const med = frames[frames.length >> 1];
+  hz.cells[1].textContent = frames.length < 10 ? 'could not measure (tab hidden)' : `~${(1000 / med).toFixed(1)} Hz (median frame ${med.toFixed(2)} ms; only accurate while this tab is visible)`;
+  o['refresh rate'] = hz.cells[1].textContent; report.display = o;
+
+  const info = document.createElement('div'); b.appendChild(info);
+  btn(b, 'list all monitors (needs permission)', async () => {
+    if (!('getScreenDetails' in window)) return log(info, 'Window Management API not supported in this browser (Chrome/Edge desktop only).');
+    const d = await getScreenDetails();
+    const list = d.screens.map(x => ({ label: x.label, size: `${x.width}×${x.height}`, pos: `${x.left},${x.top}`, scale: x.devicePixelRatio, primary: x.isPrimary, internal: x.isInternal, hz: x.refreshRate }));
+    report.monitors = list; log(info, JSON.stringify(list, null, 1));
+  });
+  const colors = ['#000', '#fff', '#f00', '#0f0', '#00f', '#ff0', '#0ff', '#f0f'];
+  btn(b, 'dead pixel / color test (fullscreen)', async () => {
+    const f = $('fs'); f.style.display = 'flex'; let i = 0; f.style.background = colors[0];
+    try { await f.requestFullscreen(); } catch {}
+    const next = () => { i++; if (i >= colors.length) return done(); f.style.background = colors[i]; };
+    const done = () => { f.style.display = 'none'; document.fullscreenElement && document.exitFullscreen(); f.onclick = null; removeEventListener('keydown', next); };
+    f.onclick = next; addEventListener('keydown', next);
+  });
+  b.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'color test: click or press any key to step through 8 solid colors; look for stuck or dim pixels.' }));
+}
+
+/* ---------- media devices ---------- */
+async function media() {
+  const b = section('cameras, microphones, speakers');
+  const list = document.createElement('div'); b.appendChild(list);
+  const render = async () => {
+    list.innerHTML = '';
+    if (!navigator.mediaDevices) return list.textContent = 'mediaDevices unavailable (needs https).';
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    report.mediaDevices = devs.map(d => ({ kind: d.kind, label: d.label, id: d.deviceId.slice(0, 8), group: d.groupId.slice(0, 8) }));
+    const named = devs.some(d => d.label);
+    if (!named) list.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'names are hidden until you grant camera/mic access once.' }));
+    for (const kind of ['videoinput', 'audioinput', 'audiooutput']) {
+      const items = devs.filter(d => d.kind === kind);
+      const box = document.createElement('div'); box.className = 'box';
+      box.innerHTML = `<div>${kind === 'videoinput' ? 'cameras' : kind === 'audioinput' ? 'microphones' : 'speakers / outputs'} (${items.length})</div>`;
+      for (const d of items) {
+        const row = document.createElement('div'); row.className = 'row';
+        row.innerHTML = `<span>${esc(d.label || '(unnamed)')}</span><span class="dim">${esc(d.deviceId.slice(0, 8))}</span>`;
+        if (kind === 'videoinput') btn(row, 'preview', b2 => cam(d, row, b2));
+        if (kind === 'audioinput') btn(row, 'level meter', b2 => mic(d, row, b2));
+        if (kind === 'audiooutput') btn(row, 'test tone', () => tone(d));
+        box.appendChild(row);
+      }
+      if (kind === 'audiooutput' && !items.length) box.appendChild(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'this browser does not list outputs; the tone plays on the default speaker.' }));
+      if (kind === 'audiooutput') { btn(box, 'default speaker: left', () => tone(null, -1)); btn(box, 'right', () => tone(null, 1)); }
+      list.appendChild(box);
+    }
+  };
+  btn(b, 'grant access and show names', async () => {
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: true }); s.getTracks().forEach(t => t.stop()); }
+    catch { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); } catch (e) { list.prepend(Object.assign(document.createElement('p'), { className: 'err', textContent: e.message })); } }
+    render();
+  });
+  navigator.mediaDevices?.addEventListener('devicechange', render);
+  await render();
+
+  async function cam(d, row, bt) {
+    if (row._s) { row._s.getTracks().forEach(t => t.stop()); row._v.remove(); row._i.remove(); row._s = null; bt.textContent = 'preview'; return; }
+    const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId } } });
+    const v = Object.assign(document.createElement('video'), { autoplay: true, muted: true, playsInline: true, className: 'prev', srcObject: s });
+    const t = s.getVideoTracks()[0], set = t.getSettings(), cap = t.getCapabilities?.() || {};
+    const i = Object.assign(document.createElement('pre'), { className: 'hint', textContent: `settings ${JSON.stringify(set)}\ncapabilities ${JSON.stringify(cap)}` });
+    row._s = s; row._v = v; row._i = i; row.after(v, i); bt.textContent = 'stop';
+  }
+  async function mic(d, row, bt) {
+    if (row._ctx) { row._ctx.close(); row._s.getTracks().forEach(t => t.stop()); row._m.remove(); row._ctx = null; bt.textContent = 'level meter'; return; }
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId } } });
+    const c = new AudioContext(), a = c.createAnalyser(); c.createMediaStreamSource(s).connect(a);
+    const m = document.createElement('span'); m.innerHTML = '<span class="m" style="width:0"></span>'; row.appendChild(m);
+    row._ctx = c; row._s = s; row._m = m; bt.textContent = 'stop';
+    const buf = new Float32Array(a.fftSize), bar = m.firstChild;
+    (function f() { if (!row._ctx) return; a.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v)); bar.style.width = Math.min(200, p * 300) + 'px'; requestAnimationFrame(f); })();
+  }
+  async function tone(d, pan = 0) {
+    const c = new AudioContext(); if (d && c.setSinkId) await safe(() => c.setSinkId(d.deviceId));
+    const o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(); o.frequency.value = 440; g.gain.value = 0.15; p.pan.value = pan;
+    o.connect(g).connect(p).connect(c.destination); o.start(); setTimeout(() => { o.stop(); c.close(); }, 800);
+  }
+}
+
+/* ---------- input devices ---------- */
+async function input() {
+  const b = section('input: keyboard, touch, gamepad, MIDI, USB, HID, serial, bluetooth');
+  const kb = document.createElement('div'); kb.className = 'box'; kb.innerHTML = '<div class="dim">keyboard tester: press keys</div><pre id="kb" class="live"></pre>'; b.appendChild(kb);
+  addEventListener('keydown', e => { if (!kb.closest('details').open) return; kb.querySelector('#kb').textContent = `key: ${e.key}   code: ${e.code}   keyCode: ${e.keyCode}   location: ${e.location}\nmods: ${['ctrl', 'shift', 'alt', 'meta'].filter(m => e[m + 'Key']).join('+') || 'none'}`; });
+  const tp = document.createElement('div'); tp.className = 'box'; tp.innerHTML = '<div class="dim">touch / pointer tester: touch or move in the box</div><div id="tp" style="height:110px;border:1px solid #333;touch-action:none;margin-top:6px" class="live"></div><pre id="tpo" class="hint"></pre>'; b.appendChild(tp);
+  const pts = new Map(), tpo = tp.querySelector('#tpo');
+  const upd = () => tpo.textContent = `active pointers: ${pts.size}\n` + [...pts.values()].map(p => `${p.pointerType} #${p.pointerId} x${p.offsetX | 0} y${p.offsetY | 0} pressure ${p.pressure.toFixed(2)} tilt ${p.tiltX}/${p.tiltY} size ${p.width}×${p.height} buttons ${p.buttons}`).join('\n');
+  const tb = tp.querySelector('#tp'); ['pointerdown', 'pointermove'].forEach(ev => tb.addEventListener(ev, e => { pts.set(e.pointerId, e); upd(); }));
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => tb.addEventListener(ev, e => { pts.delete(e.pointerId); upd(); }));
+
+  const gp = document.createElement('div'); gp.className = 'box'; gp.innerHTML = '<div class="dim">gamepads: connect one and press a button</div><pre id="gp" class="live"></pre>'; b.appendChild(gp);
+  (function poll() { const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean); if (gp.closest('details').open) gp.querySelector('#gp').textContent = pads.length ? pads.map(g => `${g.id}\n mapping:${g.mapping || 'none'} buttons: ${g.buttons.map((x, i) => x.pressed ? i : '').filter(x => x !== '').join(',') || '-'}\n axes: ${g.axes.map(a => a.toFixed(2)).join(' ')}${g.vibrationActuator ? '\n rumble supported' : ''}`).join('\n') : 'none detected'; requestAnimationFrame(poll); })();
+  addEventListener('gamepadconnected', e => { const g = e.gamepad; (report.gamepads ||= []).push(g.id); });
+
+  const api = document.createElement('div'); api.className = 'box'; api.innerHTML = '<div class="dim">device APIs (each needs a click and, for most, a picker)</div>'; b.appendChild(api);
+  const res = document.createElement('pre'); res.className = 'hint'; const show = (k, v) => { report[k] = v; res.textContent = k + '\n' + JSON.stringify(v, null, 1); };
+  const dev = d => ({ name: d.productName || d.name, vendorId: d.vendorId, productId: d.productId, manufacturer: d.manufacturerName, serial: d.serialNumber, id: d.id, gatt: !!d.gatt });
+  btn(api, 'MIDI', async () => { if (!navigator.requestMIDIAccess) return show('midi', 'not supported'); const m = await navigator.requestMIDIAccess(); show('midi', { inputs: [...m.inputs.values()].map(i => i.name), outputs: [...m.outputs.values()].map(i => i.name) }); });
+  btn(api, 'USB: granted', async () => show('usbGranted', navigator.usb ? (await navigator.usb.getDevices()).map(dev) : 'WebUSB not supported'));
+  btn(api, 'USB: pick one', async () => show('usbPicked', navigator.usb ? dev(await navigator.usb.requestDevice({ filters: [] })) : 'WebUSB not supported'));
+  btn(api, 'HID: granted', async () => show('hidGranted', navigator.hid ? (await navigator.hid.getDevices()).map(dev) : 'WebHID not supported'));
+  btn(api, 'HID: pick', async () => show('hidPicked', navigator.hid ? (await navigator.hid.requestDevice({ filters: [] })).map(dev) : 'WebHID not supported'));
+  btn(api, 'serial: granted', async () => show('serialGranted', navigator.serial ? (await navigator.serial.getPorts()).map(p => p.getInfo()) : 'Web Serial not supported'));
+  btn(api, 'serial: pick', async () => { if (!navigator.serial) return show('serialPicked', 'not supported'); const p = await navigator.serial.requestPort(); show('serialPicked', p.getInfo()); });
+  btn(api, 'bluetooth: pick', async () => { if (!navigator.bluetooth) return show('bluetooth', 'Web Bluetooth not supported'); const d = await navigator.bluetooth.requestDevice({ acceptAllDevices: true }); show('bluetooth', dev(d)); });
+  btn(api, 'bluetooth: availability', async () => show('bluetoothAvailable', navigator.bluetooth ? await navigator.bluetooth.getAvailability() : 'not supported'));
+  btn(api, 'NFC: read', async () => { if (!('NDEFReader' in window)) return show('nfc', 'Web NFC not supported (Android Chrome only)'); const r = new NDEFReader(); await r.scan(); show('nfc', 'scanning: tap a tag'); r.onreading = e => show('nfc', { serial: e.serialNumber, records: e.message.records.map(x => ({ type: x.recordType, data: x.data && new TextDecoder().decode(x.data) })) }); });
+  api.appendChild(res);
+}
+
+/* ---------- sensors ---------- */
+async function sensors() {
+  const b = section('sensors, location, battery, network, vibration');
+  const live = document.createElement('pre'); live.className = 'live'; b.appendChild(live);
+  const o = {}; const state = {};
+  const paint = () => live.textContent = Object.entries(state).map(([k, v]) => `${k}: ${v}`).join('\n') || 'no live sensors started';
+  const f = n => (n == null ? 'null' : n.toFixed(2));
+  btn(b, 'motion + orientation', async () => {
+    if (typeof DeviceMotionEvent?.requestPermission === 'function') { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') return log(b, 'permission denied'); }
+    addEventListener('devicemotion', e => { state.accel = `x${f(e.accelerationIncludingGravity?.x)} y${f(e.accelerationIncludingGravity?.y)} z${f(e.accelerationIncludingGravity?.z)}`; state.rotationRate = `a${f(e.rotationRate?.alpha)} b${f(e.rotationRate?.beta)} g${f(e.rotationRate?.gamma)}`; paint(); });
+    addEventListener('deviceorientation', e => { state.orientation = `alpha ${f(e.alpha)} beta ${f(e.beta)} gamma ${f(e.gamma)} absolute:${e.absolute}`; paint(); });
+    state.note = 'move the device; desktops usually have no sensors'; paint();
+  });
+  for (const [name, cls] of [['Accelerometer', 'Accelerometer'], ['Gyroscope', 'Gyroscope'], ['Magnetometer', 'Magnetometer'], ['Ambient light', 'AmbientLightSensor'], ['Gravity', 'GravitySensor']])
+    btn(b, name, async () => { if (!(cls in window)) return state[name] = 'not supported'; try { const s = new window[cls](); s.onreading = () => { state[name] = cls === 'AmbientLightSensor' ? `${s.illuminance} lux` : `x${f(s.x)} y${f(s.y)} z${f(s.z)}`; paint(); }; s.onerror = e => { state[name] = 'error: ' + e.error.message; paint(); }; s.start(); } catch (e) { state[name] = 'error: ' + e.message; } paint(); });
+  btn(b, 'location', () => { state.location = 'asking…'; paint(); navigator.geolocation.getCurrentPosition(p => { const c = p.coords; state.location = `lat ${c.latitude.toFixed(5)} lon ${c.longitude.toFixed(5)} ±${c.accuracy | 0} m alt ${c.altitude} speed ${c.speed} heading ${c.heading}`; report.location = state.location; paint(); }, e => { state.location = 'error: ' + e.message; paint(); }, { enableHighAccuracy: true, timeout: 15000 }); });
+  btn(b, 'vibrate', () => { state.vibrate = navigator.vibrate ? String(navigator.vibrate([200, 100, 200])) : 'not supported (iOS and desktop)'; paint(); });
+  btn(b, 'speed test', async () => {
+    state.speed = 'running…'; paint();
+    try {
+      const t0 = performance.now(); await (await fetch('https://speed.cloudflare.com/__down?bytes=1000', { cache: 'no-store' })).arrayBuffer(); const lat = performance.now() - t0;
+      const t1 = performance.now(); const buf = await (await fetch('https://speed.cloudflare.com/__down?bytes=25000000', { cache: 'no-store' })).arrayBuffer(); const s = (performance.now() - t1) / 1000;
+      state.speed = `latency ~${lat.toFixed(0)} ms, download ${(buf.byteLength * 8 / s / 1e6).toFixed(0)} Mbit/s`; report.speed = state.speed;
+    } catch (e) { state.speed = 'error: ' + e.message; } paint();
+  });
+  const bat = await safe(async () => { const x = await navigator.getBattery(); return { level: Math.round(x.level * 100) + '%', charging: x.charging, 'time to full (s)': x.chargingTime, 'time left (s)': x.dischargingTime }; });
+  const c = navigator.connection;
+  Object.assign(o, { battery: navigator.getBattery ? bat : 'Battery API not supported (Firefox, Safari)', 'network type': c?.effectiveType, 'link type': c?.type, downlink: c && c.downlink + ' Mbit/s (estimate)', rtt: c && c.rtt + ' ms (estimate)', 'save data': c?.saveData, 'wake lock': 'wakeLock' in navigator, vibration: 'vibrate' in navigator, 'ambient light': 'AmbientLightSensor' in window, 'idle detection': 'IdleDetector' in window });
+  report.sensors = o; table(b, o);
+}
+
+/* ---------- graphics / compute ---------- */
+async function graphics() {
+  const b = section('gpu, graphics, compute');
+  const o = {};
+  for (const v of ['webgl2', 'webgl']) {
+    const gl = document.createElement('canvas').getContext(v); if (!gl) { o[v] = 'unavailable'; continue; }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    o[v] = { renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR), version: gl.getParameter(gl.VERSION),
+      maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE), maxViewport: [...gl.getParameter(gl.MAX_VIEWPORT_DIMS)], maxVertexAttribs: gl.getParameter(gl.MAX_VERTEX_ATTRIBS), maxTextureUnits: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS), extensions: gl.getSupportedExtensions().length };
+  }
+  if (navigator.gpu) {
+    o.webgpu = await safe(async () => { const a = await navigator.gpu.requestAdapter(); if (!a) return 'no adapter'; const i = a.info || {}; return { vendor: i.vendor, architecture: i.architecture, device: i.device, description: i.description, features: [...a.features], limits: Object.fromEntries(['maxTextureDimension2D', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxComputeWorkgroupStorageSize', 'maxStorageBuffersPerShaderStage'].map(k => [k, a.limits[k]])), fallbackAdapter: a.isFallbackAdapter }; });
+  } else o.webgpu = 'unavailable';
+  Object.assign(o, { offscreenCanvas: 'OffscreenCanvas' in window, webCodecs: 'VideoDecoder' in window, 'webAssembly': typeof WebAssembly, 'wasm simd': await safe(() => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]))), sharedArrayBuffer: typeof SharedArrayBuffer !== 'undefined', 'worker threads': 'Worker' in window, webXR: !!navigator.xr });
+  report.graphics = o; table(b, o);
+  btn(b, 'quick compute benchmark', async bt => { bt.disabled = true; const t = performance.now(); let x = 0; for (let i = 0; i < 6e7; i++) x += Math.sqrt(i); const ms = performance.now() - t; bt.disabled = false; log(b, `60M sqrt in ${ms.toFixed(0)} ms (${(6e7 / ms / 1000).toFixed(0)} M ops/s), single thread`); });
+}
+
+/* ---------- media capabilities ---------- */
+async function codecs() {
+  const b = section('codecs, speech, DRM');
+  const v = document.createElement('video'), a = document.createElement('audio');
+  const play = Object.fromEntries([['mp4 h264', 'video/mp4; codecs="avc1.42E01E"'], ['mp4 h265', 'video/mp4; codecs="hvc1.1.6.L93.B0"'], ['mp4 av1', 'video/mp4; codecs="av01.0.05M.08"'], ['webm vp8', 'video/webm; codecs="vp8"'], ['webm vp9', 'video/webm; codecs="vp9"'], ['webm av1', 'video/webm; codecs="av01.0.05M.08"'], ['ogg theora', 'video/ogg; codecs="theora"'], ['hls', 'application/vnd.apple.mpegurl']].map(([k, t]) => [k, v.canPlayType(t) || 'no']));
+  Object.assign(play, Object.fromEntries([['aac', 'audio/mp4; codecs="mp4a.40.2"'], ['mp3', 'audio/mpeg'], ['opus', 'audio/webm; codecs="opus"'], ['flac', 'audio/flac'], ['wav', 'audio/wav'], ['ogg vorbis', 'audio/ogg; codecs="vorbis"']].map(([k, t]) => ['audio ' + k, a.canPlayType(t) || 'no'])));
+  const rec = typeof MediaRecorder !== 'undefined' ? ['video/webm;codecs=vp9', 'video/webm;codecs=h264', 'video/mp4', 'audio/webm;codecs=opus', 'audio/mp4'].filter(t => MediaRecorder.isTypeSupported(t)) : 'MediaRecorder unavailable';
+  const mc = await safe(async () => { const r = {}; for (const [k, t, c] of [['1080p h264', 'video/mp4; codecs="avc1.640028"', [1920, 1080]], ['4k hevc', 'video/mp4; codecs="hvc1.1.6.L153.B0"', [3840, 2160]], ['4k av1', 'video/mp4; codecs="av01.0.12M.08"', [3840, 2160]], ['4k vp9', 'video/webm; codecs="vp09.00.51.08"', [3840, 2160]]]) { const i = await navigator.mediaCapabilities.decodingInfo({ type: 'file', video: { contentType: t, width: c[0], height: c[1], bitrate: 20e6, framerate: 60 } }); r[k] = `${i.supported ? 'supported' : 'no'}${i.smooth ? ', smooth' : ''}${i.powerEfficient ? ', hardware' : ''}`; } return r; });
+  const drm = {}; for (const k of ['com.widevine.alpha', 'com.microsoft.playready', 'com.apple.fps']) drm[k] = await safe(async () => { await navigator.requestMediaKeySystemAccess(k, [{ initDataTypes: ['cenc'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }]); return 'available'; }).then(r => r.startsWith('error') ? 'no' : r);
+  const voices = await new Promise(r => { const g = () => speechSynthesis.getVoices(); if (g().length) return r(g()); speechSynthesis.onvoiceschanged = () => r(g()); setTimeout(() => r(g()), 1500); });
+  const o = { 'can play': play, 'MediaRecorder types': rec, 'decode 4K/60 (mediaCapabilities)': mc, DRM: drm, 'speech synthesis voices': voices.length + ' (' + voices.slice(0, 6).map(x => x.name).join(', ') + (voices.length > 6 ? ', …' : '') + ')', 'speech recognition': 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window, 'picture in picture': !!document.pictureInPictureEnabled, 'screen capture': !!navigator.mediaDevices?.getDisplayMedia, 'image formats': { avif: await img('image/avif'), webp: await img('image/webp'), jxl: await img('image/jxl') } };
+  async function img(t) { const c = document.createElement('canvas'); c.width = c.height = 1; return new Promise(r => c.toBlob(b => r(b && b.type === t ? 'encode ok' : 'no encode'), t)); }
+  report.codecs = o; table(b, o);
+  btn(b, 'speak test', () => { const u = new SpeechSynthesisUtterance('Debug speech test'); speechSynthesis.speak(u); });
+}
+
+/* ---------- storage, permissions, APIs ---------- */
+async function platform() {
+  const b = section('storage, permissions, API support');
+  const est = await safe(() => navigator.storage.estimate());
+  const o = { 'storage quota': est.quota && (est.quota / 1e9).toFixed(1) + ' GB', 'storage used': est.usage && (est.usage / 1e6).toFixed(1) + ' MB', persisted: await safe(() => navigator.storage.persisted()), localStorage: !!window.localStorage, indexedDB: !!window.indexedDB, 'cache api': 'caches' in window, 'service workers': 'serviceWorker' in navigator, 'file system access': 'showOpenFilePicker' in window, 'origin private fs': !!navigator.storage?.getDirectory };
+  const perms = {}; for (const p of ['geolocation', 'notifications', 'camera', 'microphone', 'clipboard-read', 'clipboard-write', 'midi', 'persistent-storage', 'push', 'background-sync', 'screen-wake-lock', 'accelerometer', 'gyroscope', 'magnetometer', 'window-management', 'local-fonts'])
+    perms[p] = await safe(async () => (await navigator.permissions.query({ name: p })).state).then(r => r.startsWith('error') ? 'n/a' : r);
+  o.permissions = perms;
+  const apis = { 'clipboard': 'clipboard' in navigator, share: 'share' in navigator, 'web share files': !!navigator.canShare, credentials: 'credentials' in navigator, 'webauthn / passkeys': 'PublicKeyCredential' in window, 'payment request': 'PaymentRequest' in window, 'contact picker': 'contacts' in navigator, 'badging': 'setAppBadge' in navigator, 'eyedropper': 'EyeDropper' in window, 'barcode detector': 'BarcodeDetector' in window, 'text detector': 'TextDetector' in window, 'face detector': 'FaceDetector' in window, 'fonts query': 'queryLocalFonts' in window, 'broadcast channel': 'BroadcastChannel' in window, 'web locks': 'locks' in navigator, 'compression streams': 'CompressionStream' in window, 'view transitions': 'startViewTransition' in document, 'webTransport': 'WebTransport' in window, 'webRTC': 'RTCPeerConnection' in window, 'websocket': 'WebSocket' in window, 'notifications': 'Notification' in window, 'ai (prompt api)': 'LanguageModel' in window || !!window.ai };
+  o['API support'] = apis;
+  report.platform = o; table(b, o);
+  btn(b, 'clipboard read', async () => log(b, 'clipboard text: ' + await safe(() => navigator.clipboard.readText())));
+  btn(b, 'notification', async () => log(b, 'permission: ' + await Notification.requestPermission()));
+  btn(b, 'eyedropper', async () => { if (!window.EyeDropper) return log(b, 'EyeDropper not supported'); const r = await new EyeDropper().open(); log(b, 'picked ' + r.sRGBHex); });
+  btn(b, 'list local fonts', async () => { if (!window.queryLocalFonts) return log(b, 'not supported'); const f = await queryLocalFonts(); log(b, f.length + ' fonts: ' + [...new Set(f.map(x => x.family))].slice(0, 40).join(', ') + ' …'); });
+}
+
+async function run() {
+  out.innerHTML = '';
+  for (const k of Object.keys(report)) delete report[k];
+  for (const f of [system, display, media, input, sensors, graphics, codecs, platform]) await safe(f);
+  out.querySelector('details').open = true;
+}
+$('expand').onclick = () => { const ds = [...out.querySelectorAll('details')]; const open = ds.some(d => !d.open); ds.forEach(d => d.open = open); $('expand').textContent = open ? 'collapse all' : 'expand all'; };
+$('refresh').onclick = run;
+$('copy').onclick = async () => { await navigator.clipboard.writeText(JSON.stringify(report, null, 2)); $('copy').textContent = 'copied'; setTimeout(() => $('copy').textContent = 'copy report (json)', 1200); };
+$('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })); a.download = 'debug-report.json'; a.click(); };
+run();
+</script></body></html>
