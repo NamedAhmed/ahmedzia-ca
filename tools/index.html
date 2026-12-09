@@ -4,186 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#000000">
-  <meta name="description" content="A handy collection of free writing, developer, conversion, and everyday tools. Your data stays in your browser.">
   <title>Tools — Ahmedzia</title>
   <style>
-    :root{color-scheme:dark;--fg:#fff;--dim:#888;--line:#333;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-    *{box-sizing:border-box}
-    html,body{margin:0;background:#000;color:var(--fg);font:15px/1.5 var(--mono)}
-    a{color:var(--fg)}
-    button,input,textarea,select{font:inherit;color:var(--fg)}
-    button{cursor:pointer}
-    .shell{max-width:760px;margin:0 auto;padding:40px 20px 60px}
+    html,body{margin:0;background:#000;color:#fff;font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    main{max-width:760px;margin:0 auto;padding:40px 20px}
     h1{font-size:1.5rem;font-weight:400;margin:0 0 6px}
-    .sub{color:var(--dim);margin:0 0 28px}
-    .search{width:100%;background:#000;border:1px solid var(--line);padding:10px 12px;border-radius:0;outline:none;margin-bottom:16px}
-    .search:focus,.field input:focus,.field textarea:focus,.field select:focus{border-color:var(--fg)}
-    .categories{display:flex;gap:6px 16px;flex-wrap:wrap;margin-bottom:20px}
-    .category{background:none;border:0;padding:0;color:var(--dim)}
-    .category span{opacity:.6}
-    .category.active{color:var(--fg);text-decoration:underline}
-    .tool-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:0 28px}
-    .tool-card{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:11px 0}
-    .tool-card strong{display:block;font-weight:400}
-    .tool-card small{color:var(--dim);font-size:13px}
-    .tool-card:hover strong{text-decoration:underline}
-    .tool-count,.empty,.hint{color:var(--dim);font-size:13px;margin:0}
-    .section-head{display:none}
-    .workspace{display:none}.workspace.active{display:block}.catalog.hidden{display:none}
-    .back-tools{background:none;border:0;padding:0;color:var(--dim);margin-bottom:18px}
-    .back-tools:hover{color:var(--fg)}
-    .work-category,.privacy-tag{display:none}
-    .work-heading h2{font-size:1.25rem;font-weight:400;margin:0 0 4px}
-    .work-heading p{color:var(--dim);margin:0 0 20px}
-    .field-stack{display:flex;flex-direction:column;gap:14px;margin-bottom:18px}
-    .field{display:flex;flex-direction:column;gap:5px}
-    .field label,.field-label{color:var(--dim);font-size:13px}
-    .field input,.field textarea,.field select{width:100%;background:#000;border:1px solid var(--line);border-radius:0;padding:9px 10px;outline:none}
-    .field textarea{min-height:140px;resize:vertical}.field textarea.short{min-height:90px}
-    .field input[type=number]{max-width:160px}
-    .field input[type=color]{height:40px;padding:2px}
-    .field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-    .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-    .action{background:#000;border:1px solid var(--line);padding:7px 12px;border-radius:0}
-    .action:hover{border-color:var(--fg)}
-    .checkline{display:flex;align-items:center;gap:8px;font-size:13px}
-    .result-box{border:1px solid var(--line)}
-    .result-head{display:flex;justify-content:space-between;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--dim);font-size:13px}
-    .copy-button{background:none;border:0;padding:0;color:var(--fg);text-decoration:underline;font-size:13px}
-    .copy-button:disabled{opacity:.3;cursor:default;text-decoration:none}
-    .result-content{padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:90px;max-height:420px;overflow:auto}
-    .result-content:empty:before{content:"result appears here";color:#555}
-    .result-content.markdown,.result-content p{white-space:normal}
-    .result-content h1,.result-content h2,.result-content h3{font-weight:400;margin:.6em 0 .3em}
-    .result-content p{margin:.4em 0}
-    .result-content code{background:#1a1a1a;padding:1px 4px}
-    .result-content blockquote{border-left:2px solid var(--dim);margin:.5em 0;padding-left:10px;color:var(--dim)}
-    .result-content ul{margin:.4em 0;padding-left:20px}
-    .notice{color:#e88;font-size:13px;margin:8px 0 0;white-space:pre-wrap}
-    .image-preview{max-width:100%;max-height:260px;display:block;margin:0 0 10px}
-    .footer{margin-top:40px;color:var(--dim);font-size:13px}
-    @media(max-width:560px){.tool-grid,.field-row{grid-template-columns:1fr}}
+    p{margin:0;color:#888}
+    a{color:#fff}
   </style>
 </head>
 <body>
-  <div class="shell">
+  <main>
     <h1>tools</h1>
-    <p class="sub">everything runs in your browser. nothing is uploaded. <a href="/">← back</a></p>
-    <div class="catalog" id="catalog">
-      <input class="search" id="search" type="search" placeholder="search tools" autocomplete="off" aria-label="Search tools">
-      <nav class="categories" id="categories" aria-label="Tool categories"></nav>
-      <div class="section-head"><h2 id="listTitle"></h2><span class="tool-count" id="toolCount"></span></div>
-      <div class="tool-grid" id="toolGrid"></div>
-    </div>
-    <section class="workspace" id="workspace" aria-live="polite"></section>
-  </div>
-<script>
-  const tools = [
-    {id:'word-count',name:'Word counter',category:'Writing',symbol:'W/',description:'Words, characters, lines and reading time.'},
-    {id:'case',name:'Case converter',category:'Writing',symbol:'Aa',description:'Switch between useful text cases.'},
-    {id:'slug',name:'Slug maker',category:'Writing',symbol:'a-',description:'Turn a title into a clean URL slug.'},
-    {id:'markdown',name:'Markdown preview',category:'Writing',symbol:'M↓',description:'Write Markdown and preview it live.'},
-    {id:'text-diff',name:'Text comparison',category:'Writing',symbol:'±',description:'Spot line-by-line changes between texts.'},
-    {id:'lorem',name:'Lorem generator',category:'Writing',symbol:'…',description:'Generate placeholder copy in seconds.'},
-    {id:'clean-text',name:'Text cleaner',category:'Writing',symbol:'⌁',description:'Trim whitespace and tidy pasted text.'},
-    {id:'json',name:'JSON formatter',category:'Developer',symbol:'{}',description:'Format, minify and validate JSON.'},
-    {id:'base64',name:'Base64 encoder',category:'Developer',symbol:'64',description:'Encode and decode UTF-8 Base64.'},
-    {id:'url-codec',name:'URL encoder',category:'Developer',symbol:'%/',description:'Encode or decode URL components.'},
-    {id:'html-escape',name:'HTML escape',category:'Developer',symbol:'&lt;',description:'Escape or unescape HTML characters.'},
-    {id:'uuid',name:'UUID generator',category:'Developer',symbol:'ID',description:'Create one or a batch of UUIDs.'},
-    {id:'timestamp',name:'Timestamp converter',category:'Developer',symbol:'T+',description:'Convert Unix timestamps and dates.'},
-    {id:'jwt',name:'JWT decoder',category:'Developer',symbol:'JWT',description:'Inspect a token header and payload locally.'},
-    {id:'regex',name:'Regex tester',category:'Developer',symbol:'.*',description:'Try a pattern and inspect its matches.'},
-    {id:'hash',name:'Hash generator',category:'Developer',symbol:'#',description:'Create SHA-1 or SHA-256 digests.'},
-    {id:'csv-json',name:'CSV ↔ JSON',category:'Developer',symbol:'↔',description:'Convert tabular text and JSON arrays.'},
-    {id:'unit',name:'Unit converter',category:'Convert',symbol:'⇄',description:'Convert length, weight and temperature.'},
-    {id:'number-base',name:'Number base',category:'Convert',symbol:'10₂',description:'Convert decimal, binary, octal and hex.'},
-    {id:'color',name:'Color converter',category:'Convert',symbol:'#c',description:'Translate HEX, RGB and HSL values.'},
-    {id:'image',name:'Image converter',category:'Convert',symbol:'IMG',description:'Resize and convert images in your browser.'},
-    {id:'date-calc',name:'Date calculator',category:'Everyday',symbol:'D±',description:'Find days between dates or add days.'},
-    {id:'password',name:'Password generator',category:'Everyday',symbol:'••',description:'Make a strong random password locally.'},
-    {id:'sort-lines',name:'List sorter',category:'Everyday',symbol:'A↕',description:'Sort, reverse or remove duplicate lines.'}
-  ];
-  const categories=['All','Writing','Developer','Convert','Everyday'];
-  const categoryCounts=Object.fromEntries(categories.map(c=>[c,c==='All'?tools.length:tools.filter(t=>t.category===c).length]));
-  let activeCategory='All', activeTool=null, lastResult='', imageObjectUrl='';
-  const catalog=document.getElementById('catalog'), workspace=document.getElementById('workspace'), grid=document.getElementById('toolGrid');
-  const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  function renderCategories(){document.getElementById('categories').innerHTML=categories.map(c=>`<button class="category ${c===activeCategory?'active':''}" data-category="${c}">${c.toLowerCase()} <span>${categoryCounts[c]}</span></button>`).join('')}
-  function renderCatalog(){const q=document.getElementById('search').value.trim().toLowerCase();const filtered=tools.filter(t=>(activeCategory==='All'||t.category===activeCategory)&&(!q||`${t.name} ${t.category} ${t.description} ${t.id}`.toLowerCase().includes(q)));document.getElementById('listTitle').textContent=q?'Search results':activeCategory==='All'?'All tools':activeCategory+' tools';document.getElementById('toolCount').textContent=`${filtered.length} / ${tools.length} AVAILABLE`;grid.innerHTML=filtered.length?filtered.map(t=>`<button class="tool-card" data-tool="${t.id}"><strong>${esc(t.name)}</strong><small>${esc(t.description)}</small></button>`).join(''):'<div class="empty">No tools match that search. Try another word.</div>'}
-  function field(label,content){return `<div class="field"><label>${label}</label>${content}</div>`}
-  function textarea(id,placeholder,value='',short=false){return `<textarea id="${id}" class="${short?'short':''}" placeholder="${placeholder}">${esc(value)}</textarea>`}
-  function select(id,options){return `<select id="${id}">${options.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select>`}
-  const sampleJSON='[\n  {"name":"Ada", "role":"engineer"},\n  {"name":"Grace", "role":"computer scientist"}\n]';
-  function toolForm(id){switch(id){
-    case'word-count':return field('Your text',textarea('textInput','Paste or type something…'))+'<p class="hint">Counts update as you type. Reading time is estimated at 200 words per minute.</p>';
-    case'case':return field('Text to transform',textarea('textInput','Type or paste text…'))+'<div class="actions"><button class="action" data-case="upper">UPPERCASE</button><button class="action" data-case="lower">lowercase</button><button class="action" data-case="title">Title Case</button><button class="action" data-case="sentence">Sentence case</button></div>';
-    case'slug':return field('Title or phrase',`<input id="textInput" placeholder="A title for your next article">`)+field('Separator',select('slugSep',[['-','Hyphens'],['_','Underscores']]))+'<p class="hint">Accents are simplified, punctuation removed and spaces collapsed.</p>';
-    case'markdown':return field('Markdown source',textarea('textInput','# Welcome\n\nWrite **bold text**, *italics*, `code`, or a list:\n\n- One\n- Two'));
-    case'text-diff':return `<div class="field-row">${field('Original text',textarea('leftText','First version…','The quick brown fox\njumps over the dog.',true))}${field('New text',textarea('rightText','Second version…','The quick red fox\njumps over a dog.',true))}</div>`;
-    case'lorem':return field('Paragraphs',`<input type="number" id="loremCount" value="3" min="1" max="12">`)+`<div class="actions"><button class="action primary" data-action="generate">Generate copy</button></div>`;
-    case'clean-text':return field('Text to clean',textarea('textInput','Paste text with messy spacing…'))+'<div class="actions"><label class="checkline"><input type="checkbox" id="cleanBlank" checked> Collapse repeated blank lines</label><label class="checkline"><input type="checkbox" id="cleanTrailing" checked> Remove trailing spaces</label></div>';
-    case'json':return field('JSON input',textarea('textInput','Paste JSON here…',sampleJSON))+'<div class="field-row">'+field('Output style',select('jsonMode',[['pretty2','Pretty · 2 spaces'],['pretty4','Pretty · 4 spaces'],['compact','Minified']]))+field(' ',`<button class="action primary" data-action="format">Format JSON</button>`)+'</div>';
-    case'base64':return field('Text',textarea('textInput','Enter text or Base64…'))+field('Direction',select('direction',[['encode','Encode to Base64'],['decode','Decode from Base64']]))+'<p class="hint">UTF-8 text is supported, including non-English characters.</p>';
-    case'url-codec':return field('Text or URL component',textarea('textInput','Enter text…'))+field('Direction',select('direction',[['encode','Encode'],['decode','Decode']]))+'<p class="hint">Encodes a URL component, not an entire URL with separators.</p>';
-    case'html-escape':return field('Text or HTML',textarea('textInput','Enter text…'))+field('Direction',select('direction',[['escape','Escape HTML'],['unescape','Unescape HTML']]))+'<p class="hint">Unescaped output is treated as text, never inserted as HTML.</p>';
-    case'uuid':return field('How many?',`<input type="number" id="uuidCount" value="1" min="1" max="100">`)+`<div class="actions"><button class="action primary" data-action="generate">Generate UUIDs</button></div>`;
-    case'timestamp':return field('Unix timestamp (seconds or milliseconds)',`<input id="timestampInput" inputmode="decimal" value="${Math.floor(Date.now()/1000)}">`)+`<div class="actions"><button class="action" data-action="now">Use current time</button></div>`;
-    case'jwt':return field('JWT token',textarea('textInput','Paste a three-part JWT…'))+'<p class="hint">Decodes the header and payload only. This does not verify the signature.</p>';
-    case'regex':return field('Pattern',`<input id="patternInput" placeholder="e.g. \\b\\w+\\b" value="\\b\\w+\\b">`)+`<div class="field-row">${field('Flags',`<input id="flagsInput" value="gi" placeholder="gi">`)}${field(' ',`<span class="hint">Common flags: g, i, m, s</span>`)}</div>`+field('Test text',textarea('textInput','Enter text to test…','Find words, emails, numbers and more.'));
-    case'hash':return field('Text to hash',textarea('textInput','Enter text…'))+field('Algorithm',select('algorithm',[['SHA-256','SHA-256'],['SHA-1','SHA-1']]))+'<p class="hint">Uses the browser Web Crypto API. SHA-1 is included for compatibility, not security-sensitive use.</p>';
-    case'csv-json':return field('CSV or JSON',textarea('textInput','Paste CSV or a JSON array…','name,score\nAda,98\nGrace,100'))+field('Convert',select('direction',[['csvjson','CSV → JSON'],['jsoncsv','JSON → CSV']]))+'<p class="hint">CSV uses the first row as column names. Quoted fields and commas are supported.</p>';
-    case'unit':return field('Value',`<input id="unitValue" type="number" value="1" step="any">`)+`<div class="field-row">${field('From',select('unitFrom',[['m','Meters'],['km','Kilometers'],['cm','Centimeters'],['mi','Miles'],['ft','Feet'],['kg','Kilograms'],['g','Grams'],['lb','Pounds'],['c','Celsius'],['f','Fahrenheit'],['k','Kelvin']]))}${field('To',select('unitTo',[['ft','Feet'],['m','Meters'],['km','Kilometers'],['cm','Centimeters'],['mi','Miles'],['kg','Kilograms'],['g','Grams'],['lb','Pounds'],['c','Celsius'],['f','Fahrenheit'],['k','Kelvin']]))}</div>`;
-    case'number-base':return field('Number',`<input id="baseValue" value="255" inputmode="text">`)+`<div class="field-row">${field('From base',select('baseFrom',[[10,'Decimal · 10'],[2,'Binary · 2'],[8,'Octal · 8'],[16,'Hexadecimal · 16']]))}${field('To base',select('baseTo',[[16,'Hexadecimal · 16'],[2,'Binary · 2'],[8,'Octal · 8'],[10,'Decimal · 10']]))}</div>`;
-    case'color':return field('HEX color',`<input id="colorInput" value="#c4f36b" placeholder="#c4f36b">`)+`<div class="field-row"><div class="field"><span class="field-label">Pick a color</span><input id="colorPicker" type="color" value="#c4f36b" style="height:44px;padding:4px"></div>${field(' ',`<span class="hint">Supports #RGB and #RRGGBB.</span>`)}</div>`;
-    case'image':return field('Choose an image',`<input class="file-input" id="imageInput" type="file" accept="image/*">`)+`<div class="field-row">${field('Output format',select('imageFormat',[['image/webp','WebP'],['image/jpeg','JPEG'],['image/png','PNG']]))}${field('Max width (px)',`<input id="imageWidth" type="number" value="1600" min="1" max="12000">`)}</div>${field('JPEG / WebP quality',`<input id="imageQuality" type="range" min="20" max="100" value="85"><span class="hint" id="qualityLabel">85%</span>`)}<p class="hint">Your image is decoded and converted on this device. Nothing is uploaded.</p>`;
-    case'date-calc':return `<div class="field-row">${field('Start date',`<input id="dateOne" type="date" value="${new Date().toISOString().slice(0,10)}">`)}${field('End date',`<input id="dateTwo" type="date" value="${new Date().toISOString().slice(0,10)}">`)}</div>`+field('Or add / subtract days from the start date',`<input id="dayOffset" type="number" value="30">`);
-    case'password':return field('Length',`<input id="passwordLength" type="number" value="20" min="4" max="128">`)+`<div class="field-row">${['uppercase','lowercase','numbers','symbols'].map((x,i)=>`<label class="checkline"><input type="checkbox" id="pw_${x}" ${i<3?'checked':''}> ${x[0].toUpperCase()+x.slice(1)}</label>`).join('')}</div><div class="actions"><button class="action primary" data-action="generate">Generate password</button></div>`;
-    case'sort-lines':return field('List',textarea('textInput','One item per line…','pear\napple\nbanana\napple'))+`<div class="actions"><button class="action" data-sort="asc">A → Z</button><button class="action" data-sort="desc">Z → A</button><button class="action" data-sort="reverse">Reverse</button><button class="action" data-sort="unique">Remove duplicates</button></div>`;
-  }}
-  function openTool(id){const t=tools.find(x=>x.id===id);if(!t)return;activeTool=id;lastResult='';catalog.classList.add('hidden');workspace.classList.add('active');workspace.innerHTML=`<div class="work-top"><button class="back-tools" id="backTools">← all tools</button><span class="work-category">${esc(t.category)}</span></div><article class="work-card"><div class="work-heading"><div><h2>${esc(t.name)}</h2><p>${esc(t.description)}</p></div></div><div class="work-body"><div class="field-stack">${toolForm(id)}</div><div class="field-stack"><div class="result-box"><div class="result-head"><span>Result</span><button id="copyResult" class="copy-button">COPY</button></div><div id="toolOutput" class="result-content" aria-live="polite"></div></div><p id="toolNotice" class="notice"></p></div></div></article>`;processTool();}
-  function setOutput(value,html=false){const out=document.getElementById('toolOutput');if(!out)return;lastResult=String(value??'');out.classList.remove('markdown');if(html)out.innerHTML=value;else out.textContent=lastResult;const copy=document.getElementById('copyResult');if(copy)copy.disabled=!lastResult||activeTool==='image';}
-  const get=id=>document.getElementById(id);
-  function titleCase(s){return s.toLowerCase().replace(/\b([\p{L}\p{N}])/gu,c=>c.toUpperCase())}
-  function markdownHtml(s){let x=esc(s);x=x.replace(/^### (.*)$/gm,'<h3>$1</h3>').replace(/^## (.*)$/gm,'<h2>$1</h2>').replace(/^# (.*)$/gm,'<h1>$1</h1>').replace(/^&gt; (.*)$/gm,'<blockquote>$1</blockquote>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*(.+?)\*/g,'<em>$1</em>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/((?:^- .*(?:\n|$))+)/gm,b=>'<ul>'+b.trim().split('\n').map(l=>'<li>'+l.slice(2)+'</li>').join('')+'</ul>\n\n');return x.split(/\n{2,}/).filter(b=>b.trim()).map(b=>/^<(h\d|ul|blockquote)/.test(b.trim())?b.trim():'<p>'+b.trim().replace(/\n/g,'<br>')+'</p>').join('')}
-  function parseCSV(s){const rows=[];let row=[],cell='',quoted=false;for(let i=0;i<s.length;i++){const c=s[i];if(c==='"'&&quoted&&s[i+1]==='"'){cell+='"';i++}else if(c==='"'){quoted=!quoted}else if(c===','&&!quoted){row.push(cell);cell=''}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&s[i+1]==='\n')i++;row.push(cell);if(row.some(v=>v!==''))rows.push(row);row=[];cell=''}else cell+=c}row.push(cell);if(row.some(v=>v!==''))rows.push(row);return rows}
-  function csvEscape(s){s=String(s??'');return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
-  function convertTemp(v,from,to){let c=from==='f'?(v-32)*5/9:from==='k'?v-273.15:v;return to==='f'?c*9/5+32:to==='k'?c+273.15:c}
-  function hexToHsl(r,g,b){r/=255;g/=255;b/=255;let max=Math.max(r,g,b),min=Math.min(r,g,b),h,s,l=(max+min)/2;if(max===min)h=s=0;else{let d=max-min;s=l>.5?d/(2-max-min):d/(max+min);switch(max){case r:h=(g-b)/d+(g<b?6:0);break;case g:h=(b-r)/d+2;break;default:h=(r-g)/d+4}h*=60}return[Math.round(h),Math.round(s*100),Math.round(l*100)]}
-  function processTool(){if(!activeTool||!get('toolOutput'))return;const id=activeTool;const text=get('textInput')?.value??'';const notice=get('toolNotice');if(notice)notice.textContent='';try{switch(id){
-    case'word-count':{const words=text.trim()?text.trim().match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu)||[]:[];const chars=[...text].length;const lines=text?text.split(/\r\n|\r|\n/).length:0;setOutput(`Words       ${words.length}\nCharacters  ${chars}\nNo spaces   ${[...text.replace(/\s/g,'')].length}\nLines       ${lines}\nRead time   ${words.length?Math.max(1,Math.ceil(words.length/200))+' min':'0 min'}`);break}
-    case'case':setOutput(text);break;
-    case'slug':{const sep=get('slugSep').value;const slug=text.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/[^a-z0-9]+/g,sep).replace(new RegExp('^\\'+sep+'+|\\'+sep+'+$','g'),'');setOutput(slug);break}
-    case'markdown':setOutput(markdownHtml(text),true);break;
-    case'text-diff':{const a=get('leftText').value.split(/\r?\n/),b=get('rightText').value.split(/\r?\n/),n=Math.max(a.length,b.length),out=[];for(let i=0;i<n;i++){if(a[i]===b[i])out.push('  '+(a[i]??''));else{if(a[i]!==undefined)out.push('- '+a[i]);if(b[i]!==undefined)out.push('+ '+b[i])}}setOutput(out.join('\n'));break}
-    case'lorem':{const count=Math.max(1,Math.min(12,Number(get('loremCount').value)||1));const para='Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer posuere erat a ante venenatis dapibus posuere velit aliquet. Donec sed odio dui. Cras mattis consectetur purus sit amet fermentum. Aenean lacinia bibendum nulla sed consectetur.';setOutput(Array.from({length:count},()=>para).join('\n\n'));break}
-    case'clean-text':{let x=text.replace(/\r\n?/g,'\n');if(get('cleanTrailing').checked)x=x.split('\n').map(l=>l.replace(/[\t ]+$/g,'')).join('\n');if(get('cleanBlank').checked)x=x.replace(/\n(?:[\t ]*\n){2,}/g,'\n\n');setOutput(x);break}
-    case'json':{const obj=JSON.parse(text);const mode=get('jsonMode').value;setOutput(mode==='compact'?JSON.stringify(obj):JSON.stringify(obj,null,mode==='pretty4'?4:2));break}
-    case'base64':{const dir=get('direction').value;if(dir==='encode'){const bytes=new TextEncoder().encode(text);let bin='';bytes.forEach(b=>bin+=String.fromCharCode(b));setOutput(btoa(bin))}else{const bin=atob(text.trim());const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));setOutput(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}break}
-    case'url-codec':setOutput(get('direction').value==='encode'?encodeURIComponent(text):decodeURIComponent(text));break;
-    case'html-escape':{if(get('direction').value==='escape')setOutput(text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'));else{const ta=document.createElement('textarea');ta.innerHTML=text;setOutput(ta.value)}break}
-    case'uuid':{const count=Math.max(1,Math.min(100,Number(get('uuidCount').value)||1));setOutput(Array.from({length:count},()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;return(c==='x'?r:(r&3|8)).toString(16)})).join('\n'));break}
-    case'timestamp':{const raw=get('timestampInput').value.trim();const n=Number(raw);if(!Number.isFinite(n))throw Error('Enter a numeric Unix timestamp.');const ms=Math.abs(n)<1e11?n*1000:n;const d=new Date(ms);if(Number.isNaN(d.getTime()))throw Error('That timestamp is outside the supported date range.');setOutput(`Local       ${d.toLocaleString()}\nUTC         ${d.toUTCString()}\nISO 8601    ${d.toISOString()}\nSeconds     ${Math.floor(ms/1000)}\nMilliseconds ${Math.floor(ms)}`);break}
-    case'jwt':{if(!text.trim()){setOutput('');break}const parts=text.trim().split('.');if(parts.length!==3)throw Error('A JWT should contain three dot-separated parts.');const decode=p=>{const b=p.replace(/-/g,'+').replace(/_/g,'/');const raw=atob(b+'='.repeat((4-b.length%4)%4));return new TextDecoder().decode(Uint8Array.from(raw,c=>c.charCodeAt(0)))};const header=JSON.parse(decode(parts[0])),payload=JSON.parse(decode(parts[1]));setOutput('HEADER\n'+JSON.stringify(header,null,2)+'\n\nPAYLOAD\n'+JSON.stringify(payload,null,2));break}
-    case'regex':{const re=new RegExp(get('patternInput').value,get('flagsInput').value);const matches=[];if(re.global||re.sticky){let m,loops=0;while((m=re.exec(text))&&loops++<500){matches.push(`Match ${matches.length+1} at ${m.index}: ${m[0]}`);if(!m[0].length)re.lastIndex++}}else{const m=re.exec(text);if(m)matches.push(`Match at ${m.index}: ${m[0]}`)}setOutput(matches.length?matches.join('\n'):`No matches found.\n${text.length} characters tested.`);break}
-    case'hash':{setOutput('Calculating…');const bytes=new TextEncoder().encode(text),algorithm=get('algorithm').value;crypto.subtle.digest(algorithm,bytes).then(buf=>setOutput([...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join(''))).catch(e=>{setOutput('');if(notice)notice.textContent=e.message});break}
-    case'csv-json':{const dir=get('direction').value;if(dir==='csvjson'){const rows=parseCSV(text);if(!rows.length){setOutput('[]');break}const headers=rows[0].map(h=>h.trim());const data=rows.slice(1).map(row=>Object.fromEntries(headers.map((h,i)=>[h,row[i]??''])));setOutput(JSON.stringify(data,null,2))}else{const data=JSON.parse(text);if(!Array.isArray(data))throw Error('Expected a JSON array of objects.');const headers=[...new Set(data.flatMap(x=>Object.keys(x)))];setOutput([headers.map(csvEscape).join(','),...data.map(row=>headers.map(h=>csvEscape(row[h])).join(','))].join('\n'))}break}
-    case'unit':{const value=Number(get('unitValue').value),from=get('unitFrom').value,to=get('unitTo').value;if(!Number.isFinite(value))throw Error('Enter a valid number.');let result;if(['c','f','k'].includes(from)&&['c','f','k'].includes(to)){result=convertTemp(value,from,to);const labels={c:'°C',f:'°F',k:'K'};setOutput(`${value} ${labels[from]} = ${Number(result.toPrecision(8))} ${labels[to]}`);break}const factor={m:1,km:1000,cm:.01,mi:1609.344,ft:.3048,kg:1,g:.001,lb:.45359237};if(!(from in factor)||!(to in factor)||((from in {m:1,km:1,cm:1,mi:1,ft:1})!==(to in {m:1,km:1,cm:1,mi:1,ft:1})))throw Error('Choose units from the same group (length, weight, or temperature).');result=value*factor[from]/factor[to];setOutput(`${value} ${from} = ${Number(result.toPrecision(10))} ${to}`);break}
-    case'number-base':{const from=Number(get('baseFrom').value),to=Number(get('baseTo').value),s=get('baseValue').value.trim();const n=parseInt(s,from);if(!s||!Number.isFinite(n)||n.toString(from).toLowerCase()!==s.toLowerCase().replace(/^0+(?=.)/,''))throw Error(`Enter a valid base-${from} integer.`);setOutput(`${s} (base ${from}) = ${n.toString(to).toUpperCase()} (base ${to})`);break}
-    case'color':{let h=get('colorInput').value.trim().replace(/^#/,'');if(/^[\da-f]{3}$/i.test(h))h=h.split('').map(c=>c+c).join('');if(!/^[\da-f]{6}$/i.test(h))throw Error('Enter a 3- or 6-digit HEX color.');const r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16),[hh,s,l]=hexToHsl(r,g,b);setOutput(`#${h.toUpperCase()}\nRGB  rgb(${r}, ${g}, ${b})\nHSL  hsl(${hh}, ${s}%, ${l}%)`);break}
-    case'image':{const input=get('imageInput'),file=input.files[0];get('qualityLabel').textContent=get('imageQuality').value+'%';if(!file){setOutput('Choose an image to convert.');break}convertImage(file);break}
-    case'date-calc':{const one=get('dateOne').value,two=get('dateTwo').value,offset=Number(get('dayOffset').value);if(!one||!two)throw Error('Choose both dates.');const a=new Date(one+'T00:00:00Z'),b=new Date(two+'T00:00:00Z'),diff=Math.round((b-a)/86400000),added=new Date(a.getTime()+offset*86400000);setOutput(`Difference  ${Math.abs(diff)} day${Math.abs(diff)===1?'':'s'} ${diff<0?'(end is earlier)':'(end is later)'}\nAfter ${offset} days  ${added.toISOString().slice(0,10)}`);break}
-    case'password':{const len=Math.max(4,Math.min(128,Number(get('passwordLength').value)||20));const sets=[];if(get('pw_uppercase').checked)sets.push('ABCDEFGHIJKLMNOPQRSTUVWXYZ');if(get('pw_lowercase').checked)sets.push('abcdefghijklmnopqrstuvwxyz');if(get('pw_numbers').checked)sets.push('0123456789');if(get('pw_symbols').checked)sets.push('!@#$%^&*()-_=+[]{}:,.?');if(!sets.length)throw Error('Select at least one character set.');const all=sets.join('');const random=new Uint32Array(len);crypto.getRandomValues(random);const chars=Array.from(random,n=>all[n%all.length]);sets.forEach((set,i)=>chars[i]=set[random[i]%set.length]);for(let i=chars.length-1;i>0;i--){const j=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1);[chars[i],chars[j]]=[chars[j],chars[i]]}setOutput(chars.join(''));break}
-    case'sort-lines':setOutput(text);break;
-  }}catch(e){setOutput('');if(notice)notice.textContent=e.message||'Could not process that input.'}}
-  function convertImage(file){const out=get('toolOutput');if(!out)return;if(imageObjectUrl)URL.revokeObjectURL(imageObjectUrl);const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{try{const max=Math.max(1,Number(get('imageWidth').value)||img.width),scale=Math.min(1,max/img.width),canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);const mime=get('imageFormat').value,q=Number(get('imageQuality').value)/100;canvas.toBlob(blob=>{URL.revokeObjectURL(url);if(!blob){get('toolNotice').textContent='This image format is not supported by the browser.';return}imageObjectUrl=URL.createObjectURL(blob);lastResult=`${canvas.width} × ${canvas.height} px · ${(blob.size/1024).toFixed(1)} KB`;out.innerHTML=`<img class="image-preview" src="${imageObjectUrl}" alt="Converted preview"><div>${esc(lastResult)}</div><div style="text-align:center;margin-top:12px"><a class="action primary" style="display:inline-block;text-decoration:none" href="${imageObjectUrl}" download="${esc(file.name.replace(/\.[^.]+$/,''))}.${mime==='image/jpeg'?'jpg':mime.split('/')[1]}">Download image</a></div>`},mime,mime==='image/png'?undefined:q)}catch(e){get('toolNotice').textContent=e.message||'Could not convert the image.'}};img.onerror=()=>{URL.revokeObjectURL(url);get('toolNotice').textContent='Could not read that image.'};img.src=url}
-  function renderMarkdownCase(action){const input=get('textInput');if(!input)return;const s=input.value;input.value=action==='upper'?s.toUpperCase():action==='lower'?s.toLowerCase():action==='title'?titleCase(s):s.toLowerCase().replace(/(^\s*|[.!?]\s+)([\p{L}])/gu,(_,a,b)=>a+b.toUpperCase());processTool();input.focus()}
-  document.getElementById('categories').addEventListener('click',e=>{const b=e.target.closest('[data-category]');if(!b)return;activeCategory=b.dataset.category;renderCategories();renderCatalog()});
-  document.getElementById('search').addEventListener('input',renderCatalog);
-  grid.addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(b)openTool(b.dataset.tool)});
-  workspace.addEventListener('click',async e=>{if(e.target.closest('#backTools')){workspace.classList.remove('active');catalog.classList.remove('hidden');activeTool=null;return}const copy=e.target.closest('#copyResult');if(copy){try{await navigator.clipboard.writeText(lastResult);copy.textContent='COPIED';setTimeout(()=>copy.textContent='COPY',1100)}catch{copy.textContent='SELECT & COPY';setTimeout(()=>copy.textContent='COPY',1200)}return}const c=e.target.closest('[data-case]');if(c){renderMarkdownCase(c.dataset.case);return}const s=e.target.closest('[data-sort]');if(s){let lines=(get('textInput').value||'').split(/\r?\n/);if(s.dataset.sort==='asc')lines.sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:'base'}));if(s.dataset.sort==='desc')lines.sort((a,b)=>b.localeCompare(a,undefined,{sensitivity:'base'}));if(s.dataset.sort==='reverse')lines.reverse();if(s.dataset.sort==='unique')lines=[...new Set(lines)];get('textInput').value=lines.join('\n');processTool();return}if(e.target.closest('[data-action="now"]')){get('timestampInput').value=(Date.now()/1000).toString();processTool();return}if(e.target.closest('[data-action="generate"]'))processTool()});
-  workspace.addEventListener('input',e=>{if(e.target.id==='imageInput')return;if(e.target.id==='colorPicker'){get('colorInput').value=e.target.value}processTool()});workspace.addEventListener('change',e=>{if(e.target.id==='colorInput'&&/^#[\da-f]{6}$/i.test(e.target.value))get('colorPicker').value=e.target.value;if(e.target.id==='imageInput'||e.target.id==='imageFormat'||e.target.id==='imageWidth'||e.target.id==='imageQuality')processTool();else processTool()});
-  renderCategories();renderCatalog();
-</script>
+    <p>nothing here yet. <a href="/">← back</a></p>
+  </main>
 </body>
 </html>
