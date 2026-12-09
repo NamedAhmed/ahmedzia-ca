@@ -6,7 +6,11 @@ let run = null;
 
 function progress() {
   const files = {};
+  let total = false;
   return p => {
+    // v4 reports an overall figure; prefer it, it does not jump backwards as new files start
+    if (p.status === 'progress_total') { total = true; postMessage({ type: 'progress', loaded: p.loaded, total: p.total }); return; }
+    if (total) return;
     if (p.status === 'progress' && p.file) files[p.file] = p;
     const all = Object.values(files);
     if (all.length) postMessage({ type: 'progress', loaded: all.reduce((a, b) => a + b.loaded, 0), total: all.reduce((a, b) => a + b.total, 0) });

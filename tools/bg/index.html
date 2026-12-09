@@ -29,7 +29,7 @@
     <button id="run" class="primary">remove background</button>
     <span id="status" class="dim"></span>
   </div>
-  <div class="bar" id="barwrap" hidden><i id="bar"></i></div>
+  <div class="bar" id="barwrap" hidden><i id="bar"></i></div><div class="hint plabel" id="plabel"></div>
 
   <div id="tools" hidden>
     <div class="row seg">
@@ -53,7 +53,8 @@
 </main>
 
 <script type="module">
-import { getWorker, call } from '../ml.js';
+import { call } from '../ml.js';
+import { progress, loadModel } from '../ui.js';
 
 const MODELS = {
   fast:     { id: 'Xenova/modnet',                     gpu: 'fp16', cpu: 'q8' },
@@ -62,10 +63,19 @@ const MODELS = {
   max:      { id: 'onnx-community/BiRefNet-ONNX',      gpu: 'fp16', cpu: null }
 };
 const $ = id => document.getElementById(id);
+const P = progress(document.getElementById('barwrap'), document.getElementById('bar'), document.getElementById('plabel'));
 const hasGPU = !!navigator.gpu && !location.search.includes('cpu');
 $('dev').textContent = hasGPU ? 'WebGPU available (fast)' : 'no WebGPU: using CPU (slower)';
 if (!hasGPU) ['best', 'max'].forEach(v => $('model').querySelector(`[value=${v}]`).disabled = true);
 
+// start loading the chosen model right away so it is ready by the time an image is picked
+let warmKey = '';
+function warm() {
+  const key = $('model').value, m = MODELS[key], device = hasGPU ? 'webgpu' : 'wasm', dtype = hasGPU ? m.gpu : m.cpu;
+  if (!dtype || warmKey === key + device) return; warmKey = key + device;
+  loadModel(key + ':' + device, { task: 'bg', model: m.id, device, dtype }, P, key + ' model').then(() => P.done(), () => { warmKey = ''; P.done(); });
+}
+$('model').addEventListener('change', warm);
 let src = null;                 // original image as canvas
 let mask = null;                // canvas, alpha = keep
 let view = $('view'), vctx = view.getContext('2d');
@@ -81,7 +91,7 @@ async function loadFile(f) {
   mask = null;
   view.width = src.width; view.height = src.height;
   vctx.drawImage(src, 0, 0);
-  $('work').hidden = false; $('tools').hidden = true;
+  $('work').hidden = false; $('tools').hidden = true; warm();
   setStatus(`${src.width} × ${src.height}`);
 }
 $('file').onchange = e => loadFile(e.target.files[0]);
@@ -90,7 +100,6 @@ $('file').onchange = e => loadFile(e.target.files[0]);
 $('drop').addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
 addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) loadFile(f); });
 
-const onDl = (l, t) => { $('barwrap').hidden = false; $('bar').style.width = (100 * l / t) + '%'; setStatus(`downloading model ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); };
 
 // try each device in order for a model; returns {alpha,width,height}
 async function segment(key, url) {
@@ -101,9 +110,10 @@ async function segment(key, url) {
     if (!dtype) continue;
     const wkey = key + ':' + device;
     try {
-      await getWorker(wkey, { task: 'bg', model: m.id, device, dtype }, onDl);
-      $('barwrap').hidden = true; setStatus('removing background…');
-      return await call(wkey, { url });
+      await loadModel(wkey, { task: 'bg', model: m.id, device, dtype }, P, key + ' model');
+      const px = src.width * src.height / 1e6;
+      P.start(); P.creepTo(0, 1, Math.max(1500, px * (device === 'webgpu' ? 1500 : 7000)), 'removing background');
+      const r = await call(wkey, { url }); P.set(1); return r;
     } catch (e) { console.warn(wkey, 'failed:', e.message); last = e; setStatus(device === 'webgpu' ? 'webgpu failed, retrying on cpu…' : 'failed'); }
   }
   throw last || new Error('this model needs WebGPU');
@@ -111,7 +121,7 @@ async function segment(key, url) {
 
 $('run').onclick = async () => {
   if (!src) return;
-  $('run').disabled = true; $('bar').style.width = '0'; $('barwrap').hidden = false;
+  $('run').disabled = true;
   const url = URL.createObjectURL(await new Promise(r => src.toBlob(r, 'image/png')));
   try {
     let key = $('model').value, fellBack = false, res;
@@ -132,7 +142,7 @@ $('run').onclick = async () => {
     setStatus(`done in ${((performance.now() - t0) / 1000).toFixed(1)} s` + (fellBack ? ' (fell back to balanced: your GPU cannot run the selected model)' : ''));
   } catch (e) { console.error(e); setStatus(String(e.message || e), true); }
   URL.revokeObjectURL(url);
-  $('run').disabled = false; $('barwrap').hidden = true;
+  $('run').disabled = false; P.done();
 };
 
 let mask0 = null;

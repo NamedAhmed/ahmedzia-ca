@@ -30,25 +30,33 @@
 
 <div id="work" hidden>
   <div class="row"><button id="run" class="primary">upscale</button><button id="dl" disabled>download png</button><span id="status" class="dim"></span></div>
-  <div class="bar" id="barwrap" hidden><i id="bar"></i></div>
+  <div class="bar" id="barwrap" hidden><i id="bar"></i></div><div class="hint plabel" id="plabel"></div>
   <div class="cmp" id="cmp"><canvas id="before"></canvas><canvas id="after"></canvas><div id="knob"></div></div>
   <p class="hint">drag across the image to compare before / after.</p>
 </div>
 </main>
 
 <script type="module">
-import { getWorker, call } from '../ml.js';
+import { upscaleCanvas } from '../ml.js';
+import { progress, loadModel } from '../ui.js';
 
 const MODELS = {
   fast:     { id: 'Xenova/swin2SR-lightweight-x2-64',                  native: 2, gpu: 'fp16', cpu: 'q8' },
   balanced: { id: 'Xenova/swin2SR-classical-sr-x2-64',                 native: 2, gpu: 'fp16', cpu: 'q8' },
   best:     { id: 'Xenova/swin2SR-realworld-sr-x4-64-bsrgan-psnr',     native: 4, gpu: 'fp16', cpu: 'q8' }
 };
-const TILE = 96, PAD = 8, MAX_OUT_PIXELS = 120e6;
+const MAX_OUT_PIXELS = 120e6;
 const $ = id => document.getElementById(id);
+const P = progress(document.getElementById('barwrap'), document.getElementById('bar'), document.getElementById('plabel'));
 const hasGPU = !!navigator.gpu && !location.search.includes('cpu');
 $('dev').textContent = hasGPU ? 'WebGPU available' : 'no WebGPU: CPU only, much slower';
-let src = null, out = null;
+let src = null, out = null, warmKey = '';
+function warm() {
+  const key = $('model').value, m = MODELS[key], device = hasGPU ? 'webgpu' : 'wasm';
+  if (warmKey === key + device) return; warmKey = key + device;
+  loadModel(key + ':' + device, { task: 'sr', model: m.id, device, dtype: hasGPU ? m.gpu : m.cpu }, P, key + ' model').then(() => P.done(), () => { warmKey = ''; P.done(); });
+}
+$('model').addEventListener('change', warm);
 
 const note = () => {
   const m = MODELS[$('model').value], s = Number($('scale').value);
@@ -64,7 +72,7 @@ async function loadFile(f) {
   src = document.createElement('canvas'); src.width = bmp.width; src.height = bmp.height;
   src.getContext('2d').drawImage(bmp, 0, 0);
   out = null; $('dl').disabled = true;
-  $('work').hidden = false; draw(src, src);
+  $('work').hidden = false; draw(src, src); warm();
   setStatus(`${src.width} × ${src.height}`);
 }
 $('file').onchange = e => loadFile(e.target.files[0]);
@@ -90,51 +98,28 @@ $('cmp').addEventListener('pointerdown', e => { drag = true; $('cmp').setPointer
 $('cmp').addEventListener('pointermove', e => { if (drag) move(e); });
 $('cmp').addEventListener('pointerup', () => drag = false);
 
-const onDl = (l, t) => { $('barwrap').hidden = false; $('bar').style.width = (100 * l / t) + '%'; setStatus(`downloading model ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); };
-
-// upscale a canvas by the model's native factor, tile by tile, in a worker
-async function upscaleOnce(canvas, wkey, native, onTile) {
-  const W = canvas.width, H = canvas.height;
-  const res = document.createElement('canvas'); res.width = W * native; res.height = H * native;
-  const rctx = res.getContext('2d');
-  const cols = Math.ceil(W / TILE), rows = Math.ceil(H / TILE);
-  let n = 0;
-  for (let ty = 0; ty < rows; ty++) for (let tx = 0; tx < cols; tx++) {
-    const x0 = tx * TILE, y0 = ty * TILE, x1 = Math.min(W, x0 + TILE), y1 = Math.min(H, y0 + TILE);
-    const ex0 = Math.max(0, x0 - PAD), ey0 = Math.max(0, y0 - PAD), ex1 = Math.min(W, x1 + PAD), ey1 = Math.min(H, y1 + PAD);
-    const tw = ex1 - ex0, th = ey1 - ey0;
-    const id = canvas.getContext('2d').getImageData(ex0, ey0, tw, th);
-    const o = await call(wkey, { data: id.data, width: tw, height: th }, [id.data.buffer]);
-    const oc = document.createElement('canvas'); oc.width = o.width; oc.height = o.height;
-    oc.getContext('2d').putImageData(new ImageData(o.rgba, o.width, o.height), 0, 0);
-    // copy only the tile body (drop the overlap margin) to avoid seams
-    rctx.drawImage(oc, (x0 - ex0) * native, (y0 - ey0) * native, (x1 - x0) * native, (y1 - y0) * native,
-      x0 * native, y0 * native, (x1 - x0) * native, (y1 - y0) * native);
-    onTile(++n / (cols * rows));
-  }
-  return res;
-}
-
 $('run').onclick = async () => {
   if (!src) return;
   const key = $('model').value, m = MODELS[key], scale = Number($('scale').value);
   const passes = scale > m.native ? 2 : 1;
   const nativeOut = Math.pow(m.native, passes);
   if (src.width * src.height * nativeOut * nativeOut > MAX_OUT_PIXELS) { setStatus('too large: the result would exceed ~120 megapixels. use a smaller image or lower scale.', true); return; }
-  $('run').disabled = true; $('dl').disabled = true; $('bar').style.width = '0';
+  $('run').disabled = true; $('dl').disabled = true;
   try {
     const devices = hasGPU ? ['webgpu', 'wasm'] : ['wasm'];
     let result, t0, last;
     for (const device of devices) {
       const wkey = key + ':' + device;
       try {
-        await getWorker(wkey, { task: 'sr', model: m.id, device, dtype: device === 'webgpu' ? m.gpu : m.cpu }, onDl);
-        $('barwrap').hidden = false; t0 = performance.now();
-        let cur = src;
+        await loadModel(wkey, { task: 'sr', model: m.id, device, dtype: device === 'webgpu' ? m.gpu : m.cpu }, P, key + ' model');
+        t0 = performance.now(); P.start(); let cur = src;
         for (let p = 0; p < passes; p++) {
-          cur = await upscaleOnce(cur, wkey, m.native, f => {
-            const frac = (p + f) / passes; $('bar').style.width = (100 * frac) + '%';
-            setStatus(`upscaling ${(100 * frac).toFixed(0)}% · ${((performance.now() - t0) / 1000).toFixed(0)}s · ${device === 'webgpu' ? 'gpu' : 'cpu'}`);
+          let avg = 0;
+          const first = Math.ceil(cur.width / 96) * Math.ceil(cur.height / 96);
+          P.creepTo(p / passes, (p + 1 / first) / passes, device === 'webgpu' ? 600 : 3000, `upscaling on ${device === 'webgpu' ? 'gpu' : 'cpu'}`);
+          cur = await upscaleCanvas(cur, wkey, m.native, (n, total, ms) => {
+            avg = avg ? avg * 0.6 + ms * 0.4 : ms;           // smoothed time per tile
+            P.creepTo((p + n / total) / passes, (p + Math.min(1, (n + 1) / total)) / passes, avg, `upscaling on ${device === 'webgpu' ? 'gpu' : 'cpu'} · tile ${Math.min(n + 1, total)}/${total}`);
           });
         }
         result = cur; break;
@@ -150,7 +135,7 @@ $('run').onclick = async () => {
     out = result; draw(src, out); $('dl').disabled = false;
     setStatus(`done: ${src.width}×${src.height} → ${out.width}×${out.height} in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   } catch (e) { console.error(e); setStatus(String(e.message || e), true); }
-  $('run').disabled = false; $('barwrap').hidden = true;
+  $('run').disabled = false; P.done();
 };
 $('dl').onclick = () => out && out.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `upscaled-${out.width}x${out.height}.png`; a.click(); }, 'image/png');
 </script></body></html>

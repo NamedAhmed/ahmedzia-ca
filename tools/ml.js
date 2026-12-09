@@ -36,3 +36,30 @@ export async function call(key, msg, transfer = []) {
     w.postMessage({ cmd: 'run', ...msg }, transfer);
   });
 }
+
+export const isLoaded = key => pool.has(key);
+
+// Upscale a canvas by the model's native factor, tile by tile, in a worker.
+// onTile(done, total, lastTileMs) fires after each tile so the UI can animate between tiles.
+const TILE = 96, PAD = 8;
+export async function upscaleCanvas(canvas, wkey, native, onTile) {
+  const W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d');
+  const res = document.createElement('canvas'); res.width = W * native; res.height = H * native;
+  const rctx = res.getContext('2d');
+  const cols = Math.ceil(W / TILE), rows = Math.ceil(H / TILE), total = cols * rows;
+  let n = 0;
+  for (let ty = 0; ty < rows; ty++) for (let tx = 0; tx < cols; tx++) {
+    const t0 = performance.now();
+    const x0 = tx * TILE, y0 = ty * TILE, x1 = Math.min(W, x0 + TILE), y1 = Math.min(H, y0 + TILE);
+    const ex0 = Math.max(0, x0 - PAD), ey0 = Math.max(0, y0 - PAD), ex1 = Math.min(W, x1 + PAD), ey1 = Math.min(H, y1 + PAD);
+    const tw = ex1 - ex0, th = ey1 - ey0, id = ctx.getImageData(ex0, ey0, tw, th);
+    const o = await call(wkey, { data: id.data, width: tw, height: th }, [id.data.buffer]);
+    const oc = document.createElement('canvas'); oc.width = o.width; oc.height = o.height;
+    oc.getContext('2d').putImageData(new ImageData(o.rgba, o.width, o.height), 0, 0);
+    // copy only the tile body (drop the overlap margin) to avoid seams
+    rctx.drawImage(oc, (x0 - ex0) * native, (y0 - ey0) * native, (x1 - x0) * native, (y1 - y0) * native,
+      x0 * native, y0 * native, (x1 - x0) * native, (y1 - y0) * native);
+    onTile?.(++n, total, performance.now() - t0);
+  }
+  return res;
+}

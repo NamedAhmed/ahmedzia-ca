@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000">
+<title>File converter — Ahmedzia</title><link rel="stylesheet" href="../shared.css">
+<style>
+main{max-width:940px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;border-top:1px solid var(--line);padding:10px 0;align-items:center}
+.item .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .meta{color:var(--dim);font-size:13px}
+.item .ctl{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.item .st{grid-column:1/-1;font-size:13px;color:var(--dim)}
+.item .bar{grid-column:1/-1;margin:2px 0}
+.item img{height:34px;vertical-align:middle;margin-right:8px;background:#111}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:2px 22px;margin:10px 0}
+.opts label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;padding:3px 0}
+.opts select,.opts input[type=number]{width:110px;padding:3px 6px}
+.x{border:0;background:none;color:var(--dim);padding:0 6px}
+</style></head>
+<body><main>
+<nav class="top"><a href="../">← tools</a></nav>
+<h1>file converter</h1>
+<p class="sub">images, audio, video, pdf, word, text and data files. runs on your device, nothing is uploaded.</p>
+
+<div class="drop" id="drop">drop files here, paste, or <label class="btn" style="display:inline-block;cursor:pointer">choose files<input id="file" type="file" multiple hidden></label></div>
+
+<div id="work" hidden>
+  <div class="row">
+    <label>convert all to <select id="all"></select></label>
+    <button id="go" class="primary">convert</button>
+    <button id="zip" disabled>download all (.zip)</button>
+    <button id="clear">clear</button>
+  </div>
+  <div class="opts">
+    <label>image quality <input id="q" type="range" min="40" max="100" value="92" style="width:110px"></label>
+    <label>image max size (px) <input id="maxpx" type="number" min="16" placeholder="original"></label>
+    <label>images → one pdf <input id="combine" type="checkbox"></label>
+    <label>pdf page quality <select id="dpi"><option value="100">100 dpi</option><option value="150" selected>150 dpi</option><option value="220">220 dpi</option><option value="300">300 dpi</option></select></label>
+    <label>video quality <select id="vq"><option value="30">small</option><option value="24" selected>balanced</option><option value="19">high</option></select></label>
+    <label>video height <select id="vh"><option value="0">original</option><option>1080</option><option>720</option><option>480</option><option>360</option></select></label>
+    <label>audio bitrate <select id="ab"><option>320</option><option selected>192</option><option>128</option><option>96</option><option>64</option></select></label>
+    <label>gif frame rate <select id="gfps"><option>8</option><option selected>12</option><option>15</option><option>24</option></select></label>
+  </div>
+  <div id="list"></div>
+</div>
+<p class="hint">not supported: encrypted files, spreadsheets (xlsx), presentations (pptx), raw camera formats. video and audio need a 32 MB engine on first use (cached afterwards) and encode on one CPU thread.</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script type="module">
+import { getFFmpeg, run, putFile, getFile, rmFile } from '../ffmpeg.js';
+import { progress } from '../ui.js';
+import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+const { PDFDocument, StandardFonts, rgb } = PDFLib;
+const $ = id => document.getElementById(id);
+
+/* ---------- file kinds and what each can become ---------- */
+const EXT = {
+  image: 'png jpg jpeg webp gif bmp avif svg ico tif tiff heic heif jfif',
+  audio: 'mp3 wav flac ogg oga opus m4a aac wma aiff aif amr',
+  video: 'mp4 mov mkv webm avi m4v wmv flv 3gp mpg mpeg ts mts',
+  pdf: 'pdf', docx: 'docx', text: 'txt md markdown html htm json csv tsv xml log'
+};
+const kindOf = f => { const e = (f.name.split('.').pop() || '').toLowerCase(); for (const k in EXT) if (EXT[k].split(' ').includes(e)) return k;
+  return f.type.startsWith('image/') ? 'image' : f.type.startsWith('audio/') ? 'audio' : f.type.startsWith('video/') ? 'video' : null; };
+const avif = (() => { try { return document.createElement('canvas').toDataURL('image/avif').startsWith('data:image/avif'); } catch { return false; } })();
+const L = { png: 'PNG', jpg: 'JPG', webp: 'WebP', avif: 'AVIF', bmp: 'BMP', ico: 'ICO', gif: 'GIF', tiff: 'TIFF', pdf: 'PDF', mp3: 'MP3', wav: 'WAV', flac: 'FLAC', ogg: 'OGG', opus: 'Opus', m4a: 'M4A (AAC)', mp4: 'MP4', webm: 'WebM', mkv: 'MKV', mov: 'MOV', txt: 'text', html: 'HTML', json: 'JSON (pretty)', 'json-min': 'JSON (minified)', csv: 'CSV', tsv: 'TSV', md: 'Markdown' };
+const norm = e => ({ jpeg: 'jpg', jfif: 'jpg', tif: 'tiff', markdown: 'md', htm: 'html', log: 'txt', aif: 'aiff', oga: 'ogg' }[e] || e);
+function targets(kind, ext) {
+  ext = norm(ext);
+  let t = {
+    image: ['png', 'jpg', 'webp', ...(avif ? ['avif'] : []), 'bmp', 'ico', 'gif', 'tiff', 'pdf'],
+    audio: ['mp3', 'wav', 'flac', 'ogg', 'opus', 'm4a'],
+    video: ['mp4', 'webm', 'mkv', 'mov', 'gif', 'mp3', 'm4a', 'wav', 'flac', 'ogg'],
+    pdf: ['png', 'jpg', 'webp', 'txt'], docx: ['html', 'txt', 'pdf'],
+    text: { json: ['json', 'json-min', 'csv', 'tsv', 'txt'], csv: ['json', 'tsv', 'html', 'txt'], tsv: ['csv', 'json', 'html', 'txt'], md: ['html', 'txt', 'pdf'], html: ['txt', 'pdf'], txt: ['pdf', 'html'], xml: ['txt', 'pdf'] }[ext] || ['txt', 'pdf']
+  }[kind] || [];
+  return t.filter(x => x !== ext || ext === 'json');
+}
+
+/* ---------- list ---------- */
+const items = []; let nid = 0;
+function add(files) {
+  for (const f of files) {
+    const kind = kindOf(f), ext = norm((f.name.split('.').pop() || '').toLowerCase());
+    const it = { id: nid++, file: f, kind, ext, outs: null };
+    if (kind) it.t = targets(kind, ext), it.target = it.t[0];
+    items.push(it); build(it);
+  }
+  $('work').hidden = !items.length; $('drop').hidden = !!items.length; fillAll();
+}
+function build(it) {
+  const d = document.createElement('div'); d.className = 'item'; it.el = d;
+  const opts = (it.t || []).map(x => `<option value="${x}" ${x === it.target ? 'selected' : ''}>${L[x] || x}</option>`).join('');
+  d.innerHTML = `<div><div class="nm"></div><div class="meta">${it.kind || 'unknown type'} · ${(it.file.size / 1e6).toFixed(it.file.size < 1e7 ? 2 : 1)} MB</div></div>
+    <div class="ctl">${it.kind ? `→ <select>${opts}</select>` : '<span class="err">not supported</span>'}<button class="x" title="remove">✕</button></div>
+    <div class="bar" hidden><i></i></div><div class="st"></div>`;
+  d.querySelector('.nm').textContent = it.file.name;
+  d.querySelector('.x').onclick = () => { items.splice(items.indexOf(it), 1); d.remove(); $('work').hidden = !items.length; $('drop').hidden = !!items.length; fillAll(); };
+  const sel = d.querySelector('select'); if (sel) sel.onchange = () => { it.target = sel.value; it.outs = null; d.querySelector('.st').textContent = ''; };
+  it.prog = progress(d.querySelector('.bar'), d.querySelector('.bar i'), d.querySelector('.st'));
+  $('list').appendChild(d);
+}
+function fillAll() {
+  const set = [...new Set(items.flatMap(i => i.t || []))];
+  $('all').innerHTML = '<option value="">choose…</option>' + set.map(x => `<option value="${x}">${L[x] || x}</option>`).join('');
+}
+$('all').onchange = () => { const v = $('all').value; if (!v) return; for (const it of items) if (it.t?.includes(v)) { it.target = v; it.outs = null; it.el.querySelector('select').value = v; } };
+$('clear').onclick = () => { items.length = 0; $('list').innerHTML = ''; $('work').hidden = true; $('drop').hidden = false; $('zip').disabled = true; };
+$('file').onchange = e => { add([...e.target.files]); e.target.value = ''; };
+['dragover', 'dragenter'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+addEventListener('drop', e => add([...e.dataTransfer.files]));
+addEventListener('paste', e => add([...(e.clipboardData?.files || [])]));
+
+/* ---------- helpers ---------- */
+const mkc = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
+const base = n => n.replace(/\.[^.]+$/, '');
+const bytes = async b => new Uint8Array(await b.arrayBuffer());
+const MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif' };
+const opt = () => ({ q: Number($('q').value) / 100, maxpx: Number($('maxpx').value) || 0, dpi: Number($('dpi').value), crf: Number($('vq').value), vh: Number($('vh').value), ab: Number($('ab').value), gfps: Number($('gfps').value), combine: $('combine').checked });
+
+function crc32(b) { let c, crc = -1; if (!crc32.t) { crc32.t = new Uint32Array(256); for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crc32.t[n] = c; } }
+  for (let i = 0; i < b.length; i++) crc = crc32.t[(crc ^ b[i]) & 255] ^ (crc >>> 8); return (crc ^ -1) >>> 0; }
+function makeZip(files) {   // stored (no compression): inputs are already compressed formats
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const f of files) {
+    const n = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+    const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(12, 0x21, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, sz, true); lh.setUint32(22, sz, true); lh.setUint16(26, n.length, true);
+    parts.push(lh.buffer, n, f.data);
+    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(14, 0x21, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, sz, true); ch.setUint32(24, sz, true); ch.setUint16(28, n.length, true); ch.setUint32(42, off, true);
+    cen.push(ch.buffer, n); off += 30 + n.length + sz;
+  }
+  const cs = cen.reduce((a, b) => a + (b.byteLength ?? b.length), 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, e.buffer], { type: 'application/zip' });
+}
+
+/* ---------- images ---------- */
+let heicLib = null;
+async function decodeImage(f, ext) {
+  if (ext === 'heic' || ext === 'heif') {
+    if (!heicLib) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js'; s.onload = ok; s.onerror = () => no(new Error('could not load the HEIC decoder')); document.head.appendChild(s); });
+    heicLib = true; let r = await heic2any({ blob: f, toType: 'image/png' }); return createImageBitmap(Array.isArray(r) ? r[0] : r);
+  }
+  try { return await createImageBitmap(f); } catch {}
+  if (ext === 'svg') {
+    const url = URL.createObjectURL(f), img = new Image(); img.src = url; await img.decode().catch(() => { throw new Error('could not read that SVG'); });
+    const w = img.naturalWidth || 1024, h = img.naturalHeight || 1024, c = mkc(w, h); c.getContext('2d').drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url); return createImageBitmap(c);
+  }
+  // anything else the browser cannot decode (tiff, ico variants…): let ffmpeg read it
+  await putFile('in.' + ext, f); await run(['-i', 'in.' + ext, '-frames:v', '1', '-y', 'dec.png']);
+  const d = await getFile('dec.png'); await rmFile('in.' + ext); await rmFile('dec.png'); return createImageBitmap(new Blob([d], { type: 'image/png' }));
+}
+function bmpBlob(c) {
+  const w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data, out = new Uint8Array(54 + w * h * 4), v = new DataView(out.buffer);
+  out[0] = 66; out[1] = 77; v.setUint32(2, out.length, true); v.setUint32(10, 54, true); v.setUint32(14, 40, true); v.setInt32(18, w, true); v.setInt32(22, -h, true); v.setUint16(26, 1, true); v.setUint16(28, 32, true); v.setUint32(34, w * h * 4, true);
+  for (let i = 0, j = 54; i < d.length; i += 4, j += 4) { out[j] = d[i + 2]; out[j + 1] = d[i + 1]; out[j + 2] = d[i]; out[j + 3] = d[i + 3]; }
+  return new Blob([out], { type: 'image/bmp' });
+}
+async function icoBlob(c) {
+  const sizes = [16, 32, 48, 64, 128, 256].filter(s => s <= Math.max(c.width, c.height)); if (!sizes.length) sizes.push(16);
+  const pngs = [];
+  for (const s of sizes) { const k = mkc(s, s), g = k.getContext('2d'), r = Math.min(s / c.width, s / c.height); g.imageSmoothingQuality = 'high'; g.drawImage(c, (s - c.width * r) / 2, (s - c.height * r) / 2, c.width * r, c.height * r); pngs.push(await bytes(await toBlob(k, 'image/png'))); }
+  const head = new DataView(new ArrayBuffer(6 + 16 * sizes.length)); head.setUint16(2, 1, true); head.setUint16(4, sizes.length, true);
+  let off = head.byteLength; sizes.forEach((s, i) => { const o = 6 + i * 16; head.setUint8(o, s === 256 ? 0 : s); head.setUint8(o + 1, s === 256 ? 0 : s); head.setUint16(o + 4, 1, true); head.setUint16(o + 6, 32, true); head.setUint32(o + 8, pngs[i].length, true); head.setUint32(o + 12, off, true); off += pngs[i].length; });
+  return new Blob([head.buffer, ...pngs], { type: 'image/x-icon' });
+}
+async function imageCanvas(it, o) {
+  const bmp = await decodeImage(it.file, it.ext); let w = bmp.width, h = bmp.height;
+  if (o.maxpx && Math.max(w, h) > o.maxpx) { const k = o.maxpx / Math.max(w, h); w *= k; h *= k; }
+  const c = mkc(w, h), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height); return c;
+}
+async function pdfFromImages(list) {   // list: [{canvas, lossy}]
+  const doc = await PDFDocument.create();
+  for (const { canvas, lossy } of list) {
+    const b = await toBlob(canvas, lossy ? 'image/jpeg' : 'image/png', 0.9), img = lossy ? await doc.embedJpg(await bytes(b)) : await doc.embedPng(await bytes(b));
+    doc.addPage([img.width, img.height]).drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+  }
+  return new Blob([await doc.save()], { type: 'application/pdf' });
+}
+const flat = c => { const k = mkc(c.width, c.height), g = k.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, k.width, k.height); g.drawImage(c, 0, 0); return k; };
+async function imageTo(it, o) {
+  const c = await imageCanvas(it, o), t = it.target; it.prog.set(0.4);
+  if (t === 'jpg') return { blob: await toBlob(flat(c), 'image/jpeg', o.q), ext: 'jpg' };
+  if (t === 'png' || t === 'webp' || t === 'avif') return { blob: await toBlob(c, MIME[t], o.q), ext: t };
+  if (t === 'bmp') return { blob: bmpBlob(c), ext: 'bmp' };
+  if (t === 'ico') return { blob: await icoBlob(c), ext: 'ico' };
+  if (t === 'pdf') return { blob: await pdfFromImages([{ canvas: flat(c), lossy: true }]), ext: 'pdf', canvas: c };
+  // gif / tiff through ffmpeg
+  await putFile('in.png', await toBlob(c, 'image/png')); await run(['-i', 'in.png', '-y', 'out.' + t]);
+  const d = await getFile('out.' + t); await rmFile('in.png'); await rmFile('out.' + t); return { blob: new Blob([d]), ext: t };
+}
+
+/* ---------- audio and video ---------- */
+function mediaArgs(it, o) {
+  const t = it.target, a = [];
+  if (it.kind === 'video' && ['mp4', 'mov', 'mkv'].includes(t)) {
+    if (o.vh) a.push('-vf', `scale=-2:'min(${o.vh},ih)'`);
+    a.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(o.crf), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', o.ab + 'k');
+    if (t === 'mp4' || t === 'mov') a.push('-movflags', '+faststart');
+  } else if (it.kind === 'video' && t === 'webm') {
+    if (o.vh) a.push('-vf', `scale=-2:'min(${o.vh},ih)'`);
+    a.push('-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-crf', String(o.crf + 8), '-b:v', '0', '-c:a', 'libopus', '-b:a', o.ab + 'k');
+  } else if (t === 'gif') {
+    a.push('-vf', `fps=${o.gfps},scale=${o.vh ? `-2:'min(${o.vh},ih)'` : "'min(480,iw)':-2"}:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`, '-loop', '0');
+  } else {
+    a.push('-vn');
+    if (t === 'mp3') a.push('-c:a', 'libmp3lame', '-b:a', o.ab + 'k'); else if (t === 'm4a') a.push('-c:a', 'aac', '-b:a', o.ab + 'k');
+    else if (t === 'ogg') a.push('-c:a', 'libvorbis', '-b:a', o.ab + 'k'); else if (t === 'opus') a.push('-c:a', 'libopus', '-b:a', o.ab + 'k');
+    else if (t === 'wav') a.push('-c:a', 'pcm_s16le'); else if (t === 'flac') a.push('-c:a', 'flac');
+  }
+  return a;
+}
+let engineReady = false;
+async function mediaTo(it, o) {
+  if (!engineReady) {
+    it.prog.wait('loading the conversion engine (32 MB, first time only)');
+    await getFFmpeg((l, t, cached) => { if (!cached && t) it.prog.set(l / t, `downloading engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); }); engineReady = true;
+  }
+  const ext = it.ext.replace(/[^a-z0-9]/g, '') || 'bin', inn = 'in.' + ext, out = 'out.' + it.target;
+  it.prog.start('reading the file'); await putFile(inn, it.file);
+  // total length, for the progress bar: ask the browser, fall back to the log line ffmpeg prints
+  let dur = 0; try { dur = await new Promise((ok, no) => { const m = document.createElement(it.kind === 'video' ? 'video' : 'audio'); m.preload = 'metadata'; m.onloadedmetadata = () => ok(m.duration); m.onerror = no; m.src = URL.createObjectURL(it.file); setTimeout(no, 3000); }); } catch {}
+  it.prog.start('converting');
+  const lines = await run(['-i', inn, ...mediaArgs(it, o), '-y', out], { onTime: (t, sp) => {
+    if (dur && isFinite(dur)) it.prog.set(t / dur, `converting ${(100 * t / dur).toFixed(0)}%${sp ? ` · ${sp.toFixed(1)}x speed` : ''}`); else it.prog.wait(`converting · ${t.toFixed(0)}s done`);
+  } });
+  const d = await getFile(out); await rmFile(inn); await rmFile(out);
+  return { blob: new Blob([d]), ext: it.target };
+}
+
+/* ---------- pdf, word, text ---------- */
+async function pdfTo(it, o) {
+  const doc = await pdfjs.getDocument({ data: (await bytes(it.file)).slice() }).promise, n = doc.numPages;
+  if (it.target === 'txt') {
+    let txt = '';
+    for (let i = 1; i <= n; i++) { const tc = await (await doc.getPage(i)).getTextContent(); txt += tc.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('').replace(/ +\n/g, '\n') + (i < n ? '\n\n' : ''); it.prog.set(i / n, `reading page ${i}/${n}`); }
+    return { blob: new Blob([txt], { type: 'text/plain' }), ext: 'txt' };
+  }
+  const files = [];
+  for (let i = 1; i <= n; i++) {
+    const p = await doc.getPage(i), vp = p.getViewport({ scale: o.dpi / 72 }), c = mkc(vp.width, vp.height), g = c.getContext('2d');
+    if (it.target === 'jpg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+    await p.render({ canvasContext: g, viewport: vp }).promise;
+    files.push({ name: `${base(it.file.name)}-${String(i).padStart(String(n).length, '0')}.${it.target}`, data: await bytes(await toBlob(c, MIME[it.target], o.q)) });
+    it.prog.set(i / n, `rendering page ${i}/${n}`);
+  }
+  return files.length === 1 ? { blob: new Blob([files[0].data], { type: MIME[it.target] }), ext: it.target } : { blob: makeZip(files), ext: 'zip', name: base(it.file.name) + '-pages' };
+}
+async function textPdf(text) {
+  const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Helvetica), size = 11, W = 595, H = 842, M = 56, lh = 15;
+  const clean = s => s.replace(/\t/g, '    ').replace(/[^\x20-\x7E -ÿ]/g, '?'), maxw = W - 2 * M;
+  let page = doc.addPage([W, H]), y = H - M;
+  for (const raw of text.split(/\r?\n/)) {
+    let line = '';
+    const words = clean(raw).split(' ');
+    const flush = () => { if (y < M) { page = doc.addPage([W, H]); y = H - M; } page.drawText(line, { x: M, y, size, font, color: rgb(0, 0, 0) }); y -= lh; line = ''; };
+    if (!raw.trim()) { y -= lh; if (y < M) { page = doc.addPage([W, H]); y = H - M; } continue; }
+    for (const w of words) { const test = line ? line + ' ' + w : w; if (font.widthOfTextAtSize(test, size) > maxw && line) { flush(); line = w; } else line = test; }
+    flush();
+  }
+  return new Blob([await doc.save()], { type: 'application/pdf' });
+}
+async function docxTo(it) {
+  if (!window.mammoth) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js'; s.onload = ok; s.onerror = () => no(new Error('could not load the Word reader')); document.head.appendChild(s); });
+  const ab = await it.file.arrayBuffer();
+  if (it.target === 'txt') return { blob: new Blob([(await mammoth.extractRawText({ arrayBuffer: ab })).value], { type: 'text/plain' }), ext: 'txt' };
+  const html = (await mammoth.convertToHtml({ arrayBuffer: ab })).value;
+  if (it.target === 'html') return { blob: new Blob([`<!doctype html><meta charset="utf-8"><body>${html}`], { type: 'text/html' }), ext: 'html' };
+  return { blob: await textPdf(new DOMParser().parseFromString(html, 'text/html').body.innerText || (await mammoth.extractRawText({ arrayBuffer: ab })).value), ext: 'pdf' };
+}
+function parseCSV(s, d) {
+  const rows = []; let r = [], f = '', q = false;
+  for (let i = 0; i < s.length; i++) { const c = s[i];
+    if (q) { if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === d) { r.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; r.push(f); rows.push(r); r = []; f = ''; } else f += c; }
+  if (f || r.length) { r.push(f); rows.push(r); } return rows.filter(x => x.some(v => v !== ''));
+}
+const csvOut = (rows, d) => rows.map(r => r.map(v => { v = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); return v.includes(d) || /["\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(d)).join('\n');
+function mdToHtml(src) {
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>').replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img alt="$1" src="$2">').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+  const out = []; let list = null, code = null, para = [];
+  const endP = () => { if (para.length) out.push('<p>' + inl(para.join(' ')) + '</p>'); para = []; }, endL = () => { if (list) out.push(`</${list}>`); list = null; };
+  for (const line of src.split(/\r?\n/)) {
+    if (code !== null) { if (/^```/.test(line)) { out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>'); code = null; } else code.push(line); continue; }
+    let m;
+    if (/^```/.test(line)) { endP(); endL(); code = []; }
+    else if ((m = /^(#{1,6})\s+(.*)/.exec(line))) { endP(); endL(); out.push(`<h${m[1].length}>${inl(m[2])}</h${m[1].length}>`); }
+    else if ((m = /^\s*([-*+]|\d+\.)\s+(.*)/.exec(line))) { endP(); const t = /\d/.test(m[1]) ? 'ol' : 'ul'; if (list !== t) { endL(); out.push(`<${t}>`); list = t; } out.push('<li>' + inl(m[2]) + '</li>'); }
+    else if (/^>\s?/.test(line)) { endP(); endL(); out.push('<blockquote>' + inl(line.replace(/^>\s?/, '')) + '</blockquote>'); }
+    else if (/^(-{3,}|\*{3,})\s*$/.test(line)) { endP(); endL(); out.push('<hr>'); }
+    else if (!line.trim()) { endP(); endL(); } else para.push(line.trim());
+  }
+  endP(); endL(); return out.join('\n');
+}
+const htmlText = h => new DOMParser().parseFromString(h, 'text/html').body.innerText ?? new DOMParser().parseFromString(h, 'text/html').body.textContent;
+async function textTo(it) {
+  const s = await it.file.text(), e = it.ext, t = it.target, T = (x, ext, m) => ({ blob: new Blob([x], { type: m || 'text/plain' }), ext });
+  if (e === 'json') {
+    const j = JSON.parse(s);
+    if (t === 'json') return T(JSON.stringify(j, null, 2), 'json'); if (t === 'json-min') return T(JSON.stringify(j), 'json');
+    if (t === 'txt') return T(JSON.stringify(j, null, 2), 'txt');
+    const arr = Array.isArray(j) ? j : [j], d = t === 'csv' ? ',' : '\t';
+    if (arr.every(x => x && typeof x === 'object' && !Array.isArray(x))) { const keys = [...new Set(arr.flatMap(Object.keys))]; return T(csvOut([keys, ...arr.map(x => keys.map(k => x[k]))], d), t); }
+    if (arr.every(Array.isArray)) return T(csvOut(arr, d), t);
+    throw new Error('JSON must be a list of objects or arrays to become a table');
+  }
+  if (e === 'csv' || e === 'tsv') {
+    const rows = parseCSV(s, e === 'csv' ? ',' : '\t');
+    if (t === 'csv' || t === 'tsv') return T(csvOut(rows, t === 'csv' ? ',' : '\t'), t);
+    if (t === 'json') { const [h, ...r] = rows; return T(JSON.stringify(r.map(x => Object.fromEntries(h.map((k, i) => [k, x[i] ?? '']))), null, 2), 'json', 'application/json'); }
+    if (t === 'html') { const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); return T(`<!doctype html><meta charset="utf-8"><table border="1" cellpadding="4">${rows.map((r, i) => '<tr>' + r.map(v => `<t${i ? 'd' : 'h'}>${esc(v)}</t${i ? 'd' : 'h'}>`).join('') + '</tr>').join('')}</table>`, 'html', 'text/html'); }
+    return T(s, 'txt');
+  }
+  if (e === 'md') { const h = mdToHtml(s); if (t === 'html') return T(`<!doctype html><meta charset="utf-8"><body>${h}`, 'html', 'text/html'); if (t === 'txt') return T(htmlText(h), 'txt'); return { blob: await textPdf(htmlText(h)), ext: 'pdf' }; }
+  if (e === 'html') { const txt = htmlText(s); return t === 'pdf' ? { blob: await textPdf(txt), ext: 'pdf' } : T(txt, 'txt'); }
+  if (t === 'pdf') return { blob: await textPdf(s), ext: 'pdf' };
+  if (t === 'html') return T(`<!doctype html><meta charset="utf-8"><pre>${s.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`, 'html', 'text/html');
+  return T(s, 'txt');
+}
+
+/* ---------- run ---------- */
+async function convert(it, o) {
+  switch (it.kind) {
+    case 'image': return imageTo(it, o);
+    case 'audio': case 'video': return mediaTo(it, o);
+    case 'pdf': return pdfTo(it, o);
+    case 'docx': return docxTo(it);
+    case 'text': return textTo(it);
+  }
+}
+function result(it, r) {
+  const name = (r.name || base(it.file.name)) + '.' + r.ext, url = URL.createObjectURL(r.blob);
+  it.outs = { name, blob: r.blob, url };
+  const st = it.el.querySelector('.st'); st.className = 'st ok';
+  st.innerHTML = `${/^image/.test(r.blob.type) && r.ext !== 'ico' && r.ext !== 'bmp' ? `<img src="${url}">` : ''}done · ${(r.blob.size / 1e6).toFixed(r.blob.size < 1e7 ? 2 : 1)} MB · <a href="${url}" download="${name.replace(/"/g, '')}">download ${name}</a>`;
+}
+let busy = false;
+$('go').onclick = async () => {
+  if (busy) return; busy = true; $('go').disabled = true; const o = opt(), pdfBatch = [];
+  for (const it of items) {
+    if (!it.kind || !it.target) continue;
+    const st = it.el.querySelector('.st'); st.className = 'st'; it.prog.start('starting');
+    try {
+      const r = await convert(it, o); it.prog.done();
+      if (it.kind === 'image' && it.target === 'pdf' && o.combine) { pdfBatch.push({ it, canvas: flat(r.canvas), lossy: true }); st.textContent = 'queued for the combined pdf'; }
+      else result(it, r);
+    } catch (e) { console.error(e); it.prog.done(); st.className = 'st err'; st.textContent = String(e.message || e); }
+  }
+  if (pdfBatch.length) {
+    try { const blob = await pdfFromImages(pdfBatch), r = { blob, ext: 'pdf', name: 'combined' }; pdfBatch.forEach(b => b.it.el.querySelector('.st').textContent = 'added to combined.pdf'); const first = pdfBatch[0].it; result(first, r); }
+    catch (e) { pdfBatch[0].it.el.querySelector('.st').textContent = String(e.message || e); }
+  }
+  $('zip').disabled = !items.some(i => i.outs); busy = false; $('go').disabled = false;
+};
+$('zip').onclick = async () => {
+  const seen = new Set(), files = [];
+  for (const it of items) if (it.outs) { let n = it.outs.name, k = 1; while (seen.has(n)) n = it.outs.name.replace(/(\.[^.]+)$/, `-${k++}$1`); seen.add(n); files.push({ name: n, data: await bytes(it.outs.blob) }); }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(makeZip(files)); a.download = 'converted.zip'; a.click();
+};
+window.__convert = { items, add, targets, mdToHtml, parseCSV };
+</script></body></html>

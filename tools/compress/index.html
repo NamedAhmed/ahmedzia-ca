@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000">
+<title>Video compressor — Ahmedzia</title><link rel="stylesheet" href="../shared.css">
+<style>
+main{max-width:1000px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:22px;align-items:start}
+@media(max-width:820px){.layout{grid-template-columns:1fr}}
+aside{border:1px solid var(--line);padding:12px 14px;position:sticky;top:14px}
+aside h3{font-size:13px;font-weight:400;color:var(--dim);margin:14px 0 6px;padding-top:10px;border-top:1px solid var(--line)}
+aside h3:first-child{margin-top:0;border:0;padding-top:0}
+.opt{display:flex;gap:8px;align-items:baseline;border:1px solid var(--line);padding:6px 9px;margin:4px 0;cursor:pointer}
+.opt:has(input:checked){border-color:#fff}
+.opt input{accent-color:#fff;margin:0}
+.opt small{color:var(--dim);margin-left:auto}
+aside label.f{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+aside select,aside input[type=number]{width:120px;padding:4px 6px}
+aside .off{opacity:.4;pointer-events:none}
+.seg{display:flex}.seg button{flex:1}.seg button.on{background:#fff;color:#000;border-color:#fff}
+video{width:100%;max-height:50vh;background:#111;display:block}
+#plan{font-size:14px}#plan b{font-weight:400;color:#fff}
+.big{font-size:1.4rem}
+</style></head>
+<body><main>
+<nav class="top"><a href="../">← tools</a></nav>
+<h1>video compressor</h1>
+<p class="sub">shrink a video to fit an upload limit. discord free is 10 MB. runs on your device, nothing is uploaded.</p>
+
+<div class="layout">
+<section>
+  <div class="drop" id="drop">drop a video, or <label class="btn" style="display:inline-block;cursor:pointer">choose file<input id="file" type="file" accept="video/*,.mkv,.mov" hidden></label></div>
+  <div id="work" hidden>
+    <video id="vid" controls muted playsinline></video>
+    <p class="hint" id="info"></p>
+    <div class="box" id="plan"></div>
+    <div class="row"><button id="go" class="primary">compress</button><button id="stop" hidden>cancel</button><span id="status" class="dim"></span></div>
+    <div class="bar" id="barwrap" hidden><i id="bar"></i></div><div class="hint plabel" id="plabel"></div>
+    <div id="result" hidden>
+      <h2>result</h2>
+      <video id="out" controls playsinline></video>
+      <p id="outInfo" class="big"></p>
+      <div class="row"><button id="dl" class="primary">download mp4</button></div>
+    </div>
+  </div>
+  <p class="hint">first use downloads the video engine (32 MB, once). it encodes on one CPU thread, so long or 4K clips take a while; lowering the resolution makes it much faster.</p>
+</section>
+
+<aside>
+  <h3>size limit</h3>
+  <label class="opt"><input type="radio" name="lim" value="10" checked>10 MB <small>discord free</small></label>
+  <label class="opt"><input type="radio" name="lim" value="25">25 MB <small>older limit</small></label>
+  <label class="opt"><input type="radio" name="lim" value="50">50 MB <small>nitro basic / boost 2</small></label>
+  <label class="opt"><input type="radio" name="lim" value="100">100 MB <small>boost 3</small></label>
+  <label class="opt"><input type="radio" name="lim" value="custom">custom <small><input id="limc" type="number" min="0.1" step="0.1" value="8" style="width:70px;padding:2px 4px"> MB</small></label>
+
+  <h3>quality</h3>
+  <div class="seg"><button id="mAuto" class="on">auto</button><button id="mCustom">custom</button></div>
+  <div id="custom" class="off">
+    <label class="f">resolution<select id="res"><option value="src">same as source</option><option>1080</option><option>720</option><option>480</option><option>360</option><option>240</option></select></label>
+    <label class="f">frame rate<select id="fps"><option value="src">same as source</option><option>60</option><option>30</option><option>24</option><option>15</option></select></label>
+    <label class="f">audio<select id="aud"><option value="128">128 kbps</option><option value="96">96 kbps</option><option value="64" selected>64 kbps</option><option value="32">32 kbps</option></select></label>
+    <label class="f">speed<select id="spd"><option value="ultrafast">fastest</option><option value="veryfast" selected>fast</option><option value="medium">balanced</option><option value="slow">smallest</option></select></label>
+  </div>
+  <p class="hint" id="autoNote">auto picks the sharpest resolution, frame rate and audio that fit the limit.</p>
+
+  <h3>clip</h3>
+  <label class="f">start (s)<input id="t0" type="number" min="0" step="0.1" value="0"></label>
+  <label class="f">end (s)<input id="t1" type="number" min="0" step="0.1" value="0"></label>
+  <label class="f">mute<input id="mute" type="checkbox"></label>
+</aside>
+</div>
+</main>
+
+<script type="module">
+import { getFFmpeg, killFFmpeg, run, putFile, getFile, rmFile } from '../ffmpeg.js';
+import { progress } from '../ui.js';
+const $ = id => document.getElementById(id);
+const P = progress($('barwrap'), $('bar'), $('plabel'));
+let cancelled = false, file = null, dur = 0, vw = 0, vh = 0, srcFps = 30, auto = true, outBlob = null, running = false;
+
+/* ---------- loading the file ---------- */
+async function load(f) {
+  if (!f || !(f.type.startsWith('video/') || /\.(mkv|mov|avi|webm|mp4|m4v)$/i.test(f.name))) return;
+  if (f.size > 1.8e9) return setStatus('files over ~1.8 GB are too big for in-browser encoding', true);
+  file = f; $('out').removeAttribute('src'); $('result').hidden = true;
+  const url = URL.createObjectURL(f); $('vid').src = url;
+  try {
+    await new Promise((ok, no) => { $('vid').onloadedmetadata = ok; $('vid').onerror = () => no(new Error('this browser cannot read that video. convert it to mp4 first (the convert tool can).')); });
+  } catch (e) { return setStatus(e.message, true); }
+  dur = $('vid').duration; vw = $('vid').videoWidth; vh = $('vid').videoHeight;
+  $('t0').value = 0; $('t1').value = dur.toFixed(1); $('t1').max = dur;
+  $('work').hidden = false; $('drop').hidden = true;
+  srcFps = await detectFps($('vid'));
+  setStatus(''); render();
+  warm();
+}
+$('file').onchange = e => load(e.target.files[0]);
+['dragover', 'dragenter'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+addEventListener('drop', e => load(e.dataTransfer.files[0]));
+addEventListener('paste', e => load([...(e.clipboardData?.files || [])][0]));
+function setStatus(t, err) { $('status').textContent = t; $('status').className = err ? 'err' : 'dim'; }
+
+// measure the real frame rate by timing a short muted playback
+async function detectFps(v) {
+  if (!v.requestVideoFrameCallback) return 30;
+  return new Promise(done => {
+    const times = []; let stop = false;
+    const fin = () => { if (stop) return; stop = true; v.pause(); v.currentTime = 0;
+      const d = times.slice(1).map((t, i) => t - times[i]).filter(x => x > 0).sort((a, b) => a - b);
+      const med = d[Math.floor(d.length / 2)]; const f = med ? 1 / med : 30;
+      done([15, 20, 24, 25, 30, 48, 50, 60, 120].reduce((a, b) => Math.abs(b - f) < Math.abs(a - f) ? b : a, 30)); };
+    const cb = (n, m) => { times.push(m.mediaTime); if (times.length >= 14) fin(); else v.requestVideoFrameCallback(cb); };
+    v.requestVideoFrameCallback(cb); v.playbackRate = 2; v.play().catch(fin); setTimeout(fin, 1500);
+  });
+}
+
+/* ---------- planning ---------- */
+const limitBytes = () => { const r = document.querySelector('[name=lim]:checked').value; return (r === 'custom' ? Number($('limc').value) || 8 : Number(r)) * 1e6; };
+const clip = () => { const a = Math.max(0, Number($('t0').value) || 0), b = Math.min(dur, Number($('t1').value) || dur); return { start: a, len: Math.max(0.5, b - a) }; };
+const even = n => Math.max(2, Math.round(n / 2) * 2);
+
+function plan() {
+  const T = limitBytes(), { len } = clip(), mute = $('mute').checked;
+  let audio = mute ? 0 : auto ? (len <= 60 ? 96 : len <= 300 ? 64 : 48) : Number($('aud').value);
+  const total = T * 0.93 * 8 / len / 1000;                       // kbps for everything, with a safety margin
+  let vk = total - audio * 1.03 - 3;
+  if (auto && audio > 32 && vk < 200) { audio = 32; vk = total - 32 * 1.03 - 3; }
+  vk = Math.max(20, vk);
+  const bpp = (k, h, f) => k * 1000 / (even(vw * h / vh) * h * f);
+  let h = vh, f = srcFps;
+  if (auto) {
+    f = Math.min(srcFps, 30);
+    const hs = [...new Set([Math.min(vh, 1080), 1080, 720, 480, 360, 240, 144].filter(x => x <= vh))].sort((a, b) => b - a);
+    let pick = null;
+    for (const ff of [f, ...[24, 15].filter(x => x < f)]) { pick = hs.find(x => bpp(vk, x, ff) >= 0.065); if (pick) { f = ff; break; } }
+    h = pick || hs[hs.length - 1];
+    vk = Math.min(vk, 0.2 * even(vw * h / vh) * h * f / 1000);   // no point using bits the picture cannot use
+  } else {
+    if ($('res').value !== 'src') h = Math.min(vh, Number($('res').value));
+    if ($('fps').value !== 'src') f = Math.min(srcFps, Number($('fps').value));
+  }
+  return { h, w: even(vw * h / vh), f, vk: Math.round(vk), audio, T, len, preset: auto ? 'veryfast' : $('spd').value, mute };
+}
+function render() {
+  if (!file) return;
+  const p = plan(), mb = n => (n / 1e6).toFixed(n < 1e7 ? 1 : 0);
+  $('info').textContent = `${file.name} · ${vw}×${vh} · ${srcFps} fps · ${dur.toFixed(1)} s · ${mb(file.size)} MB`;
+  const bad = p.vk < 60 ? `<br><span class="err">very little room: ${p.len.toFixed(0)} s into ${mb(p.T)} MB will look rough. trim the clip or raise the limit.</span>` : '';
+  const big = file.size <= p.T * 0.93 ? `<br><span class="ok">already under the limit. compressing is optional.</span>` : '';
+  $('plan').innerHTML = `<b>${mb(file.size)} MB → under ${mb(p.T)} MB</b><br>${p.w}×${p.h} · ${p.f} fps · video ${p.vk} kbps · ${p.mute ? 'no audio' : 'audio ' + p.audio + ' kbps'}${bad}${big}`;
+}
+document.querySelectorAll('aside input, aside select').forEach(el => el.addEventListener('input', render));
+function setMode(a) { auto = a; $('mAuto').classList.toggle('on', a); $('mCustom').classList.toggle('on', !a); $('custom').classList.toggle('off', a); $('autoNote').hidden = !a; render(); }
+$('mAuto').onclick = () => setMode(true); $('mCustom').onclick = () => setMode(false);
+
+/* ---------- engine ---------- */
+let warmed = false;
+function warm() {
+  if (warmed) return; warmed = true; P.start('downloading video engine (one time)');
+  P.wait('loading video engine');
+  getFFmpeg((l, t, cached) => { if (!cached && t) P.set(l / t, `downloading video engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); })
+    .then(() => { if (!running) P.done(); }, e => { warmed = false; if (!running) P.done(); setStatus('engine failed to load: ' + e.message, true); });
+}
+
+/* ---------- compress ---------- */
+$('go').onclick = async () => {
+  if (!file || running) return;
+  running = true; cancelled = false; $('go').disabled = true; $('stop').hidden = false; $('result').hidden = true; setStatus('');
+  const p = plan(), { start } = clip(), ext = (file.name.match(/\.(\w{2,4})$/) || [, 'mp4'])[1].toLowerCase(), inName = 'in.' + ext;
+  const t0 = performance.now();
+  try {
+    P.wait('loading video engine'); await getFFmpeg(); P.start('preparing the file');
+    await putFile(inName, file);
+    let vk = p.vk, size = 0, tries = 0;
+    for (; tries < 3; tries++) {
+      const vf = [];
+      if (p.h < vh) vf.push(`scale=-2:${p.h}`);
+      if (p.f < srcFps - 0.5) vf.push(`fps=${p.f}`);
+      const args = ['-ss', String(start), '-i', inName, '-t', String(p.len)];
+      if (vf.length) args.push('-vf', vf.join(','));
+      args.push('-c:v', 'libx264', '-preset', p.preset, '-b:v', vk + 'k', '-maxrate', Math.round(vk * 1.15) + 'k', '-bufsize', vk * 2 + 'k', '-pix_fmt', 'yuv420p', '-profile:v', 'high');
+      args.push(...(p.mute ? ['-an'] : ['-c:a', 'aac', '-b:a', p.audio + 'k', '-ac', '2']), '-movflags', '+faststart', '-y', 'out.mp4');
+      P.start(tries ? `try ${tries + 1}: it came out ${(size / 1e6).toFixed(1)} MB, re-encoding smaller` : 'encoding');
+      let lastT = 0;
+      await run(args, { onTime: (t, speed) => {
+        lastT = t; const eta = speed ? Math.max(0, (p.len - t) / speed) : 0;
+        P.set(t / p.len, `${tries ? `try ${tries + 1} · ` : ''}encoding ${(100 * t / p.len).toFixed(0)}%${speed ? ` · ${speed.toFixed(1)}x speed · about ${eta < 60 ? eta.toFixed(0) + 's' : Math.ceil(eta / 60) + ' min'} left` : ''}`);
+      } });
+      const data = await getFile('out.mp4'); size = data.length;
+      outBlob = new Blob([data], { type: 'video/mp4' });
+      if (size <= p.T) break;
+      vk = Math.max(20, Math.floor(vk * (p.T * 0.96) / size));
+    }
+    $('out').src = URL.createObjectURL(outBlob); $('result').hidden = false;
+    const ok = size <= p.T;
+    $('outInfo').innerHTML = `${(size / 1e6).toFixed(2)} MB <span class="${ok ? 'ok' : 'err'}">${ok ? '✓ fits ' + +(p.T / 1e6).toFixed(1) + ' MB' : '✗ still over ' + +(p.T / 1e6).toFixed(1) + ' MB. lower the resolution or trim the clip.'}</span> <span class="dim">· ${((performance.now() - t0) / 1000).toFixed(0)} s</span>`;
+    P.set(1); setStatus('');
+  } catch (e) {
+    if (String(e.message || e).includes('terminated')) setStatus('cancelled'); else { console.error(e); setStatus(String(e.message || e), true); }
+  } finally {
+    if (!cancelled) { await rmFile(inName); await rmFile('out.mp4'); }
+    running = false; $('go').disabled = false; $('stop').hidden = true; setTimeout(() => P.done(), 400);
+  }
+};
+$('stop').onclick = () => { cancelled = true; killFFmpeg(); warmed = false; };
+$('dl').onclick = () => { if (!outBlob) return; const a = document.createElement('a'); a.href = URL.createObjectURL(outBlob); a.download = file.name.replace(/\.\w+$/, '') + '-compressed.mp4'; a.click(); };
+window.__compress = { plan, get fps() { return srcFps; } };
+</script></body></html>
