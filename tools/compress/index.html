@@ -153,23 +153,22 @@ function setMode(a) { auto = a; $('mAuto').classList.toggle('on', a); $('mCustom
 $('mAuto').onclick = () => setMode(true); $('mCustom').onclick = () => setMode(false);
 
 /* ---------- compress ---------- */
-/* fast path: browser hardware encoder through WebCodecs */
-let conv = null;
+/* fast path: WebCodecs in a worker, so the page stays responsive */
+let workers = [];
+const stopWorkers = () => { workers.forEach(w => w.terminate()); workers = []; };
+function job(msg, onP) {
+  return new Promise((ok, no) => {
+    const w = new Worker(new URL('./seg-worker.js', import.meta.url), { type: 'module' }); workers.push(w);
+    w.onmessage = e => { const m = e.data; if (m.type === 'p') onP?.(m.f); else if (m.type === 'done') { w.terminate(); ok(m.buf); } else if (m.type === 'err') { w.terminate(); no(new Error(m.message)); } };
+    w.onerror = e => { w.terminate(); no(new Error(e.message || 'worker failed')); };
+    w.postMessage(msg);
+  });
+}
 async function encodeFast(p, start, vk) {
-  const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
-  const target = new MB.BufferTarget();
-  const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
-  const video = { codec: 'avc', forceTranscode: true, hardwareAcceleration: 'prefer-hardware', keyFrameInterval: 4,
-    quality: new MB.Quality({ bitrate: vk * 1000, bitrateMode: 'constant' }) };
-  if (p.h < vh) { video.width = p.w; video.height = p.h; video.fit = 'fill'; }
-  if (p.f < srcFps - 0.5) video.frameRate = p.f;
-  const audio = p.mute ? { discard: true } : { forceTranscode: true, quality: new MB.Quality({ bitrate: p.audio * 1000 }) };
-  conv = await MB.Conversion.init({ input, output, trim: { start, end: start + p.len }, video, audio });
-  if (!conv.isValid || conv.discardedTracks.some(d => d.track.type === 'video' && d.reason !== 'discarded_by_user')) { conv = null; throw new Error('fast-unsupported'); }
   const t0 = performance.now();
-  conv.onProgress = f => { const el = (performance.now() - t0) / 1000, eta = f > 0.02 ? el * (1 - f) / f : 0; fastProg(f, f > 0.02 ? p.len * f / el : 0, eta); };
-  await conv.execute(); conv = null;
-  return new Uint8Array(target.buffer);
+  const buf = await job({ file, srcH: vh, w: p.w, h: p.h, vk, fps: p.f < srcFps - 0.5 ? p.f : 0, video: true, audio: p.mute ? 0 : p.audio, start, end: start + p.len },
+    f => { const el = (performance.now() - t0) / 1000; fastProg(f, f > 0.02 ? p.len * f / el : 0, f > 0.02 ? el * (1 - f) / f : 0); });
+  return new Uint8Array(buf);
 }
 let fastProg = () => {};
 
@@ -228,7 +227,7 @@ $('go').onclick = async () => {
     if (!out.data) throw new Error('could not get under the limit. lower the resolution or trim the clip.');
     outBlob = new Blob([out.data], { type: 'video/mp4' });
     $('out').src = URL.createObjectURL(outBlob); $('result').hidden = false;
-    $('outInfo').innerHTML = `${(out.size / 1e6).toFixed(2)} MB <span class="ok">✓ fits ${+(p.T / 1e6).toFixed(1)} MB</span> <span class="dim">· ${((performance.now() - t0) / 1000).toFixed(1)} s${slow ? ' · ffmpeg fallback' : ''} · ${passes} pass${passes > 1 ? 'es' : ''} · ${(p.len * p.f / ((performance.now() - t0) / 1000 / passes)).toFixed(0)} frames/s</span>`;
+    $('outInfo').innerHTML = `${(out.size / 1e6).toFixed(2)} MB <span class="ok">✓ fits ${+(p.T / 1e6).toFixed(1)} MB</span> <span class="dim">· ${((performance.now() - t0) / 1000).toFixed(1)} s${slow ? ' · ffmpeg fallback' : ''} · ${passes} pass${passes > 1 ? 'es' : ''} · ${(p.len * p.f * passes / ((performance.now() - t0) / 1000)).toFixed(0)} frames/s</span>`;
     P.set(1); setStatus('');
   } catch (e) {
     if (cancelled || /cancel|terminated/i.test(String(e.message || e))) setStatus('cancelled'); else { console.error(e); setStatus(String(e.message || e), true); }
@@ -237,7 +236,7 @@ $('go').onclick = async () => {
     running = false; $('go').disabled = false; $('stop').hidden = true; setTimeout(() => P.done(), 400);
   }
 };
-$('stop').onclick = () => { cancelled = true; try { conv?.cancel(); } catch {} killFFmpeg(); };
+$('stop').onclick = () => { cancelled = true; stopWorkers(); killFFmpeg(); };
 $('dl').onclick = () => { if (!outBlob) return; const a = document.createElement('a'); a.href = URL.createObjectURL(outBlob); a.download = file.name.replace(/\.\w+$/, '') + '-compressed.mp4'; a.click(); };
 window.__compress = { plan, get fps() { return srcFps; } };
 </script></body></html>
