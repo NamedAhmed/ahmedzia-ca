@@ -41,7 +41,7 @@ video{width:100%;max-height:50vh;background:#111;display:block}
       <div class="row"><button id="dl" class="primary">download mp4</button></div>
     </div>
   </div>
-  <p class="hint">first use downloads the video engine (32 MB, once). it encodes on one CPU thread, so long or 4K clips take a while; lowering the resolution makes it much faster.</p>
+  <p class="hint">encodes with your GPU's video encoder, usually many times faster than real time. if your browser cannot do that for this file, it falls back to a slower software engine (32 MB download, once).</p>
 </section>
 
 <aside>
@@ -58,7 +58,6 @@ video{width:100%;max-height:50vh;background:#111;display:block}
     <label class="f">resolution<select id="res"><option value="src">same as source</option><option>1080</option><option>720</option><option>480</option><option>360</option><option>240</option></select></label>
     <label class="f">frame rate<select id="fps"><option value="src">same as source</option><option>60</option><option>30</option><option>24</option><option>15</option></select></label>
     <label class="f">audio<select id="aud"><option value="128">128 kbps</option><option value="96">96 kbps</option><option value="64" selected>64 kbps</option><option value="32">32 kbps</option></select></label>
-    <label class="f">speed<select id="spd"><option value="ultrafast">fastest</option><option value="veryfast" selected>fast</option><option value="medium">balanced</option><option value="slow">smallest</option></select></label>
   </div>
   <p class="hint" id="autoNote">auto picks the sharpest resolution, frame rate and audio that fit the limit.</p>
 
@@ -71,6 +70,7 @@ video{width:100%;max-height:50vh;background:#111;display:block}
 </main>
 
 <script type="module">
+import * as MB from '../vendor/mediabunny.mjs';
 import { getFFmpeg, killFFmpeg, run, putFile, getFile, rmFile } from '../ffmpeg.js';
 import { progress } from '../ui.js';
 const $ = id => document.getElementById(id);
@@ -91,7 +91,6 @@ async function load(f) {
   $('work').hidden = false; $('drop').hidden = true;
   srcFps = await detectFps($('vid'));
   setStatus(''); render();
-  warm();
 }
 $('file').onchange = e => load(e.target.files[0]);
 ['dragover', 'dragenter'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
@@ -139,7 +138,7 @@ function plan() {
     if ($('res').value !== 'src') h = Math.min(vh, Number($('res').value));
     if ($('fps').value !== 'src') f = Math.min(srcFps, Number($('fps').value));
   }
-  return { h, w: even(vw * h / vh), f, vk: Math.round(vk), audio, T, len, preset: auto ? 'veryfast' : $('spd').value, mute };
+  return { h, w: even(vw * h / vh), f, vk: Math.round(vk), audio, T, len, mute };
 }
 function render() {
   if (!file) return;
@@ -153,56 +152,92 @@ document.querySelectorAll('aside input, aside select').forEach(el => el.addEvent
 function setMode(a) { auto = a; $('mAuto').classList.toggle('on', a); $('mCustom').classList.toggle('on', !a); $('custom').classList.toggle('off', a); $('autoNote').hidden = !a; render(); }
 $('mAuto').onclick = () => setMode(true); $('mCustom').onclick = () => setMode(false);
 
-/* ---------- engine ---------- */
-let warmed = false;
-function warm() {
-  if (warmed) return; warmed = true; P.start('downloading video engine (one time)');
-  P.wait('loading video engine');
-  getFFmpeg((l, t, cached) => { if (!cached && t) P.set(l / t, `downloading video engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); })
-    .then(() => { if (!running) P.done(); }, e => { warmed = false; if (!running) P.done(); setStatus('engine failed to load: ' + e.message, true); });
+/* ---------- compress ---------- */
+/* fast path: browser hardware encoder through WebCodecs */
+let conv = null;
+async function encodeFast(p, start, vk) {
+  const input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
+  const target = new MB.BufferTarget();
+  const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const video = { codec: 'avc', forceTranscode: true, hardwareAcceleration: 'prefer-hardware', keyFrameInterval: 4,
+    quality: new MB.Quality({ bitrate: vk * 1000, bitrateMode: 'constant' }) };
+  if (p.h < vh) { video.width = p.w; video.height = p.h; video.fit = 'fill'; }
+  if (p.f < srcFps - 0.5) video.frameRate = p.f;
+  const audio = p.mute ? { discard: true } : { forceTranscode: true, quality: new MB.Quality({ bitrate: p.audio * 1000 }) };
+  conv = await MB.Conversion.init({ input, output, trim: { start, end: start + p.len }, video, audio });
+  if (!conv.isValid || conv.discardedTracks.some(d => d.track.type === 'video' && d.reason !== 'discarded_by_user')) { conv = null; throw new Error('fast-unsupported'); }
+  const t0 = performance.now();
+  conv.onProgress = f => { const el = (performance.now() - t0) / 1000, eta = f > 0.02 ? el * (1 - f) / f : 0; fastProg(f, f > 0.02 ? p.len * f / el : 0, eta); };
+  await conv.execute(); conv = null;
+  return new Uint8Array(target.buffer);
+}
+let fastProg = () => {};
+
+/* fallback: ffmpeg.wasm, single thread */
+async function encodeSlow(p, start, vk, inName, tries, size) {
+  const vf = [];
+  if (p.h < vh) vf.push(`scale=-2:${p.h}`);
+  if (p.f < srcFps - 0.5) vf.push(`fps=${p.f}`);
+  const args = ['-ss', String(start), '-i', inName, '-t', String(p.len)];
+  if (vf.length) args.push('-vf', vf.join(','));
+  args.push('-c:v', 'libx264', '-preset', 'veryfast', '-b:v', vk + 'k', '-maxrate', Math.round(vk * 1.15) + 'k', '-bufsize', vk * 2 + 'k', '-pix_fmt', 'yuv420p', '-profile:v', 'high');
+  args.push(...(p.mute ? ['-an'] : ['-c:a', 'aac', '-b:a', p.audio + 'k', '-ac', '2']), '-movflags', '+faststart', '-y', 'out.mp4');
+  await run(args, { onTime: (t, speed) => {
+    const eta = speed ? Math.max(0, (p.len - t) / speed) : 0;
+    P.set(t / p.len, `${tries ? `try ${tries + 1} · ` : ''}software encoding ${(100 * t / p.len).toFixed(0)}%${speed ? ` · ${speed.toFixed(1)}x speed · about ${eta < 60 ? eta.toFixed(0) + 's' : Math.ceil(eta / 60) + ' min'} left` : ''}`);
+  } });
+  return getFile('out.mp4');
 }
 
-/* ---------- compress ---------- */
 $('go').onclick = async () => {
   if (!file || running) return;
   running = true; cancelled = false; $('go').disabled = true; $('stop').hidden = false; $('result').hidden = true; setStatus('');
   const p = plan(), { start } = clip(), ext = (file.name.match(/\.(\w{2,4})$/) || [, 'mp4'])[1].toLowerCase(), inName = 'in.' + ext;
   const t0 = performance.now();
+  let slow = false, best = null, vk = p.vk, size = 0;
   try {
-    P.wait('loading video engine'); await getFFmpeg(); P.start('preparing the file');
-    await putFile(inName, file);
-    let vk = p.vk, size = 0, tries = 0;
-    for (; tries < 3; tries++) {
-      const vf = [];
-      if (p.h < vh) vf.push(`scale=-2:${p.h}`);
-      if (p.f < srcFps - 0.5) vf.push(`fps=${p.f}`);
-      const args = ['-ss', String(start), '-i', inName, '-t', String(p.len)];
-      if (vf.length) args.push('-vf', vf.join(','));
-      args.push('-c:v', 'libx264', '-preset', p.preset, '-b:v', vk + 'k', '-maxrate', Math.round(vk * 1.15) + 'k', '-bufsize', vk * 2 + 'k', '-pix_fmt', 'yuv420p', '-profile:v', 'high');
-      args.push(...(p.mute ? ['-an'] : ['-c:a', 'aac', '-b:a', p.audio + 'k', '-ac', '2']), '-movflags', '+faststart', '-y', 'out.mp4');
-      P.start(tries ? `try ${tries + 1}: it came out ${(size / 1e6).toFixed(1)} MB, re-encoding smaller` : 'encoding');
-      let lastT = 0;
-      await run(args, { onTime: (t, speed) => {
-        lastT = t; const eta = speed ? Math.max(0, (p.len - t) / speed) : 0;
-        P.set(t / p.len, `${tries ? `try ${tries + 1} · ` : ''}encoding ${(100 * t / p.len).toFixed(0)}%${speed ? ` · ${speed.toFixed(1)}x speed · about ${eta < 60 ? eta.toFixed(0) + 's' : Math.ceil(eta / 60) + ' min'} left` : ''}`);
-      } });
-      const data = await getFile('out.mp4'); size = data.length;
-      outBlob = new Blob([data], { type: 'video/mp4' });
-      if (size <= p.T) break;
-      vk = Math.max(20, Math.floor(vk * (p.T * 0.96) / size));
+    let fast = typeof VideoEncoder !== 'undefined' && typeof VideoDecoder !== 'undefined';
+    if (fast) { try { fast = await MB.canEncodeVideo('avc', { width: p.w, height: p.h, bitrate: vk * 1000 }); } catch { fast = false; } }
+    for (let tries = 0; tries < 4 && !cancelled; tries++) {
+      let data;
+      P.start(tries ? `try ${tries + 1}: last was ${(size / 1e6).toFixed(1)} MB, adjusting` : 'encoding');
+      if (fast) {
+        fastProg = (f, x, eta) => P.set(f, `${tries ? `try ${tries + 1} · ` : ''}encoding ${(100 * f).toFixed(0)}%${x ? ` · ${x.toFixed(1)}x speed · ${eta < 60 ? Math.ceil(eta) + 's' : Math.ceil(eta / 60) + ' min'} left` : ''}`);
+        try { data = await encodeFast(p, start, vk); }
+        catch (e) {
+          if (cancelled) throw e;
+          console.warn('fast path failed, using software engine:', e); fast = false;
+        }
+      }
+      if (!fast) {
+        slow = true;
+        P.wait('loading video engine'); await getFFmpeg((l, t, c) => { if (!c && t) P.set(l / t, `downloading video engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); });
+        P.start('preparing the file'); await putFile(inName, file);
+        data = await encodeSlow(p, start, vk, inName, tries, size);
+      }
+      size = data.length;
+      if (size <= p.T && (!best || size > best.size)) best = { size, data };
+      if (size <= p.T && size >= p.T * 0.85) break;                 // close enough to the limit
+      if (tries === 3) break;
+      const next = Math.max(20, Math.floor(vk * (p.T * 0.95) / size));
+      if (size <= p.T && next <= vk * 1.05) break;
+      vk = next;
     }
+    if (cancelled) return;
+    const out = best || { size, data: null };
+    if (!out.data) throw new Error('could not get under the limit. lower the resolution or trim the clip.');
+    outBlob = new Blob([out.data], { type: 'video/mp4' });
     $('out').src = URL.createObjectURL(outBlob); $('result').hidden = false;
-    const ok = size <= p.T;
-    $('outInfo').innerHTML = `${(size / 1e6).toFixed(2)} MB <span class="${ok ? 'ok' : 'err'}">${ok ? '✓ fits ' + +(p.T / 1e6).toFixed(1) + ' MB' : '✗ still over ' + +(p.T / 1e6).toFixed(1) + ' MB. lower the resolution or trim the clip.'}</span> <span class="dim">· ${((performance.now() - t0) / 1000).toFixed(0)} s</span>`;
+    $('outInfo').innerHTML = `${(out.size / 1e6).toFixed(2)} MB <span class="ok">✓ fits ${+(p.T / 1e6).toFixed(1)} MB</span> <span class="dim">· ${((performance.now() - t0) / 1000).toFixed(1)} s${slow ? ' · software' : ' · GPU'}</span>`;
     P.set(1); setStatus('');
   } catch (e) {
-    if (String(e.message || e).includes('terminated')) setStatus('cancelled'); else { console.error(e); setStatus(String(e.message || e), true); }
+    if (cancelled || /cancel|terminated/i.test(String(e.message || e))) setStatus('cancelled'); else { console.error(e); setStatus(String(e.message || e), true); }
   } finally {
-    if (!cancelled) { await rmFile(inName); await rmFile('out.mp4'); }
+    if (slow && !cancelled) { await rmFile(inName); await rmFile('out.mp4'); }
     running = false; $('go').disabled = false; $('stop').hidden = true; setTimeout(() => P.done(), 400);
   }
 };
-$('stop').onclick = () => { cancelled = true; killFFmpeg(); warmed = false; };
+$('stop').onclick = () => { cancelled = true; try { conv?.cancel(); } catch {} killFFmpeg(); };
 $('dl').onclick = () => { if (!outBlob) return; const a = document.createElement('a'); a.href = URL.createObjectURL(outBlob); a.download = file.name.replace(/\.\w+$/, '') + '-compressed.mp4'; a.click(); };
 window.__compress = { plan, get fps() { return srcFps; } };
 </script></body></html>

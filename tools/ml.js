@@ -41,8 +41,8 @@ export const isLoaded = key => pool.has(key);
 
 // Upscale a canvas by the model's native factor, tile by tile, in a worker.
 // onTile(done, total, lastTileMs) fires after each tile so the UI can animate between tiles.
-const TILE = 96, PAD = 8;
-export async function upscaleCanvas(canvas, wkey, native, onTile) {
+const PAD = 8;
+export async function upscaleCanvas(canvas, wkey, native, onTile, TILE = 96) {
   const W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d');
   const res = document.createElement('canvas'); res.width = W * native; res.height = H * native;
   const rctx = res.getContext('2d');

@@ -120,7 +120,7 @@ $('run').onclick = async () => {
           cur = await upscaleCanvas(cur, wkey, m.native, (n, total, ms) => {
             avg = avg ? avg * 0.6 + ms * 0.4 : ms;           // smoothed time per tile
             P.creepTo((p + n / total) / passes, (p + Math.min(1, (n + 1) / total)) / passes, avg, `upscaling on ${device === 'webgpu' ? 'gpu' : 'cpu'} · tile ${Math.min(n + 1, total)}/${total}`);
-          });
+          }, device === 'webgpu' ? 224 : 96);
         }
         result = cur; break;
       } catch (e) { console.warn(wkey, 'failed:', e.message); last = e; if (device === 'webgpu') setStatus('webgpu failed, retrying on cpu…'); }
