@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000">
+<title>Meme maker — Ahmedzia</title><link rel="stylesheet" href="../shared.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Comic+Neue:wght@700&display=swap">
+<style>
+main{max-width:1180px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:start}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+#stage{background:#111;text-align:center;line-height:0;position:relative}
+#cv{max-width:100%;max-height:72vh;touch-action:none;cursor:default}
+aside section{border:1px solid var(--line);padding:10px 12px;margin:0 0 12px}
+aside h3{font-size:13px;font-weight:400;color:var(--dim);margin:0 0 8px}
+aside label.f{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;font-size:13px}
+aside label.f input[type=range]{width:150px}
+aside select,aside input[type=number]{width:130px;padding:3px 6px}
+aside input[type=color]{width:44px;height:26px;padding:0;background:none;border:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 8px}
+.chips button{padding:2px 8px;font-size:12px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chips button.on,.pr button.on{background:#fff;color:#000;border-color:#fff}
+.pr{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.pr button{padding:2px 8px;font-size:12px}
+aside textarea{min-height:64px;font-size:14px}
+#seekrow{display:flex;gap:8px;align-items:center;margin:8px 0}#seek{flex:1}
+</style></head>
+<body><main>
+<nav class="top"><a href="../">← tools</a> · <a href="../convert/">converter</a></nav>
+<h1>meme maker</h1>
+<p class="sub">add captions, stickers and edits to an image, gif or video. runs on your device, nothing is uploaded.</p>
+
+<div class="drop" id="drop">drop an image, gif or video, paste one, or <label class="btn" style="display:inline-block;cursor:pointer">choose file<input id="file" type="file" accept="image/*,video/*,.gif" hidden></label> or <button id="blank">start blank</button></div>
+
+<div class="layout" id="work" hidden>
+<section>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="seekrow" hidden><button id="pp">play</button><input id="seek" type="range" min="0" max="1000" value="0"></div>
+  <p class="hint" id="info"></p>
+</section>
+
+<aside>
+  <section>
+    <h3>captions</h3>
+    <div class="chips" id="chips"></div>
+    <div class="pr"><button id="addT">+ text</button><button id="stI">impact</button><button id="stC">clean</button><button id="stS">subtitle</button></div>
+    <div id="ted">
+      <textarea id="tx" spellcheck="false"></textarea>
+      <label class="f">font <select id="fo"><option value="impact">Impact</option><option value="black">Arial Black</option><option value="comic">Comic</option><option value="sans">Arial</option><option value="serif">Serif</option><option value="mono">Mono</option></select></label>
+      <label class="f">size <input id="sz" type="range" min="2" max="40" step="0.5"></label>
+      <label class="f">colour <input id="co" type="color"></label>
+      <label class="f">outline <input id="oc" type="color"> <input id="ow" type="range" min="0" max="20" style="width:90px"></label>
+      <label class="f">opacity <input id="op" type="range" min="10" max="100"></label>
+      <label class="f">rotate <input id="ro" type="range" min="-180" max="180"></label>
+      <label class="f">width <input id="wd" type="range" min="20" max="100"></label>
+      <label class="f">ALL CAPS <input id="ca" type="checkbox"></label>
+      <div class="pr"><button id="dup">duplicate</button><button id="del">delete</button></div>
+    </div>
+    <div class="pr" id="emo"></div>
+  </section>
+
+  <section>
+    <h3>picture</h3>
+    <div class="pr"><button id="cropb">crop (drag)</button><button data-ar="0">no crop</button><button data-ar="1">1:1</button><button data-ar="1.7778">16:9</button><button data-ar="0.5625">9:16</button><button data-ar="1.3333">4:3</button></div>
+    <div class="pr"><button id="rl">rotate ⟲</button><button id="rr">rotate ⟳</button><button id="fh">flip ↔</button><button id="fv">flip ↕</button></div>
+    <label class="f">white caption bar <input id="bar" type="checkbox"></label>
+    <label class="f">bar height <input id="barh" type="range" min="8" max="60" value="22"></label>
+    <label class="f">bar colour <input id="barc" type="color" value="#ffffff"></label>
+  </section>
+
+  <section>
+    <h3>look</h3>
+    <label class="f">brightness <input id="fb" type="range" min="20" max="200" value="100"></label>
+    <label class="f">contrast <input id="fc" type="range" min="20" max="250" value="100"></label>
+    <label class="f">saturation <input id="fs" type="range" min="0" max="300" value="100"></label>
+    <label class="f">black &amp; white <input id="fg" type="range" min="0" max="100" value="0"></label>
+    <label class="f">sepia <input id="fp" type="range" min="0" max="100" value="0"></label>
+    <label class="f">blur <input id="fl" type="range" min="0" max="10" value="0"></label>
+    <label class="f">invert <input id="fi" type="checkbox"></label>
+    <div class="pr"><button id="freset">reset look</button><button id="deep">deep fry</button></div>
+  </section>
+
+  <section>
+    <h3>export</h3>
+    <label class="f">width <select id="ew"><option value="0">original</option><option value="1080">1080</option><option value="720" selected>720</option><option value="480">480</option></select></label>
+    <label class="f">format <select id="ef"><option value="png">PNG</option><option value="jpeg">JPG</option><option value="webp">WebP</option></select></label>
+    <div class="row"><button id="dl" class="primary">download image</button><button id="cp">copy</button></div>
+    <div id="anim" hidden>
+      <div class="hint">this one moves. export it with the captions on every frame:</div>
+      <div id="vtrim" hidden>
+        <label class="f">start (s) <input id="t0" type="number" min="0" step="0.1" value="0"></label>
+        <label class="f">end (s) <input id="t1" type="number" min="0" step="0.1" value="0"></label>
+        <div class="pr"><button id="s0">start = playhead</button><button id="s1">end = playhead</button></div>
+      </div>
+      <label class="f">gif frame rate <select id="gf"><option>10</option><option selected>15</option><option>20</option><option>24</option></select></label>
+      <div class="row"><button id="dgif" class="primary">download gif</button><button id="dmp4">download mp4</button></div>
+      <div class="bar" id="bw" hidden><i id="bi"></i></div><div class="hint plabel" id="pl"></div>
+    </div>
+    <p class="hint" id="est"></p>
+  </section>
+</aside>
+</div>
+<p class="hint">drag text on the picture to move it. the delete key removes the selected caption. top and bottom captions start in the classic positions.</p>
+</main>
+
+<script type="module">
+import { getFFmpeg, run, putFile, getFile, rmFile } from '../ffmpeg.js';
+import { progress } from '../ui.js';
+import { takeHandoff } from '../handoff.js';
+const $ = id => document.getElementById(id);
+const cv = $('cv'), cx = cv.getContext('2d');
+const FONTS = { impact: `Impact, Anton, 'Arial Narrow', sans-serif`, black: `'Arial Black', Arial, sans-serif`, comic: `'Comic Sans MS', 'Comic Neue', cursive`, sans: 'Arial, Helvetica, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, Consolas, monospace' };
+const BOLD = { sans: 1, serif: 1, mono: 1 };
+const S = { kind: null, el: null, sw: 0, sh: 0, file: null, crop: null, rot: 0, fx: false, fy: false, bar: false, barh: .22, barc: '#ffffff',
+  f: { b: 1, c: 1, s: 1, g: 0, sep: 0, bl: 0, inv: 0 }, layers: [], sel: -1, cropping: false, dur: 0 };
+const P = progress($('bw'), $('bi'), $('pl'));
+const mkL = o => ({ t: 'TEXT', x: .5, y: .5, size: .1, font: 'impact', color: '#ffffff', stroke: '#000000', sw: .1, op: 1, rot: 0, w: .94, caps: true, ...o });
+
+/* ---------- geometry ---------- */
+function geo(W) {
+  const c = S.crop || { x: 0, y: 0, w: 1, h: 1 }, cw = c.w * S.sw, ch = c.h * S.sh, odd = S.rot % 2, pw = odd ? ch : cw, ph = odd ? cw : ch, k = W / pw;
+  const H0 = Math.round(ph * k), bar = S.bar ? Math.round(H0 * S.barh) : 0;
+  return { c, cw, ch, k, H0, bar, H: H0 + bar };
+}
+const filt = W => { const f = S.f; return `brightness(${f.b}) contrast(${f.c}) saturate(${f.s}) grayscale(${f.g}) sepia(${f.sep}) blur(${f.bl * W / 400}px) invert(${f.inv})`; };
+const ready = () => S.el && (S.kind !== 'video' || S.el.readyState >= 2);
+
+/* ---------- text ---------- */
+function layout(g, L, W) {
+  const fs = Math.max(4, L.size * W); g.font = `${BOLD[L.font] ? 'bold ' : ''}${fs}px ${FONTS[L.font]}`;
+  const src = L.caps ? L.t.toUpperCase() : L.t, maxw = L.w * W, lines = [];
+  for (const para of src.split('\n')) {
+    let line = ''; for (const w of para.split(' ')) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxw && line) { lines.push(line); line = w; } else line = t; }
+    lines.push(line);
+  }
+  const lh = fs * 1.1; return { lines, fs, lh, w: Math.max(...lines.map(l => g.measureText(l).width)), h: lines.length * lh };
+}
+function drawText(g, L, W, H) {
+  const m = layout(g, L, W); g.save(); g.translate(L.x * W, L.y * H); g.rotate(L.rot * Math.PI / 180); g.globalAlpha = L.op;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.miterLimit = 2;
+  m.lines.forEach((l, i) => { const y = (i - (m.lines.length - 1) / 2) * m.lh;
+    if (L.sw > 0) { g.strokeStyle = L.stroke; g.lineWidth = L.sw * m.fs; g.strokeText(l, 0, y); }
+    g.fillStyle = L.color; g.fillText(l, 0, y); });
+  g.restore(); return { hw: m.w / 2 + m.fs * .15, hh: m.h / 2 + m.fs * .1 };
+}
+
+/* ---------- render ---------- */
+function paint(g, W, ui) {
+  const o = geo(W), H = o.H; g.canvas.width = W; g.canvas.height = H;
+  g.clearRect(0, 0, W, H);
+  if (S.bar) { g.fillStyle = S.barc; g.fillRect(0, 0, W, o.bar); }
+  if (ready()) {
+    g.save(); g.translate(W / 2, o.bar + o.H0 / 2); g.scale(S.fx ? -1 : 1, S.fy ? -1 : 1); g.rotate(S.rot * Math.PI / 2);
+    g.filter = filt(W);
+    try { g.drawImage(S.el, o.c.x * S.sw, o.c.y * S.sh, o.cw, o.ch, -o.cw * o.k / 2, -o.ch * o.k / 2, o.cw * o.k, o.ch * o.k); } catch {}
+    g.filter = 'none'; g.restore();
+  }
+  S.layers.forEach((L, i) => { const b = drawText(g, L, W, H); L._b = b;
+    if (ui && i === S.sel) { g.save(); g.translate(L.x * W, L.y * H); g.rotate(L.rot * Math.PI / 180); g.strokeStyle = '#0af'; g.setLineDash([6, 4]); g.lineWidth = 1.5; g.strokeRect(-b.hw, -b.hh, b.hw * 2, b.hh * 2); g.restore(); } });
+}
+function paintCrop(g, W) {   // crop mode: the whole source with a box on it
+  const k = W / S.sw, H = Math.round(S.sh * k); g.canvas.width = W; g.canvas.height = H;
+  if (ready()) g.drawImage(S.el, 0, 0, W, H);
+  const c = S.crop || { x: 0, y: 0, w: 1, h: 1 };
+  g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, W, H); if (ready()) g.drawImage(S.el, c.x * S.sw, c.y * S.sh, c.w * S.sw, c.h * S.sh, c.x * W, c.y * H, c.w * W, c.h * H);
+  g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(c.x * W, c.y * H, c.w * W, c.h * H);
+}
+const prevW = () => { const o = geo(1000); return Math.max(300, Math.min(900, Math.round(S.rot % 2 ? o.ch : o.cw))); };
+function render() { if (!S.el) return; S.cropping ? paintCrop(cx, Math.min(900, S.sw)) : paint(cx, prevW(), true); est(); }
+function exportW() { const o = geo(1000), natW = Math.round(S.rot % 2 ? o.ch : o.cw), want = Number($('ew').value); return Math.max(2, Math.min(natW, want || 2400) & ~1); }
+function est() { const W = exportW(), o = geo(W); $('est').textContent = `exports at ${W}×${o.H}`; }
+
+/* ---------- source ---------- */
+async function loadFile(f) {
+  if (!f) return;
+  const ext = (f.name.split('.').pop() || '').toLowerCase();
+  try {
+    if (f.type.startsWith('video/') || /^(mp4|mov|webm|mkv|m4v)$/.test(ext)) {
+      const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.loop = true; v.src = URL.createObjectURL(f);
+      await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('this browser cannot play that video')); });
+      Object.assign(S, { kind: 'video', el: v, sw: v.videoWidth, sh: v.videoHeight, dur: v.duration });
+      v.onseeked = () => render();
+    } else if (f.type === 'image/gif' || ext === 'gif') {
+      const im = new Image(); im.src = URL.createObjectURL(f); await im.decode(); document.body.appendChild(im); im.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px';
+      Object.assign(S, { kind: 'gif', el: im, sw: im.naturalWidth, sh: im.naturalHeight });
+    } else {
+      const b = await createImageBitmap(f); Object.assign(S, { kind: 'image', el: b, sw: b.width, sh: b.height });
+    }
+  } catch (e) { $('drop').hidden = false; $('drop').textContent = String(e.message || 'could not open that file'); return; }
+  S.file = f; S.crop = null; S.rot = 0; S.fx = S.fy = false; S.cropping = false;
+  $('drop').hidden = true; $('work').hidden = false;
+  $('info').textContent = `${f.name} · ${S.sw}×${S.sh}`;
+  $('anim').hidden = S.kind === 'image'; $('vtrim').hidden = S.kind !== 'video'; $('seekrow').hidden = S.kind !== 'video';
+  if (S.kind === 'video') { $('t0').value = 0; $('t1').value = S.dur.toFixed(1); $('t1').max = S.dur; }
+  if (!S.layers.length) { S.layers = [mkL({ t: 'TOP TEXT', y: .1 }), mkL({ t: 'BOTTOM TEXT', y: .9 })]; S.sel = 0; }
+  await document.fonts.load('40px Anton').catch(() => {});
+  syncUI(); render(); if (S.kind === 'gif') loop();
+}
+$('file').onchange = e => loadFile(e.target.files[0]);
+['dragover', 'dragenter'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
+addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+addEventListener('paste', e => loadFile([...(e.clipboardData?.files || [])][0]));
+$('blank').onclick = async () => { const c = document.createElement('canvas'); c.width = 900; c.height = 600; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 900, 600); loadFile(new File([await new Promise(r => c.toBlob(r))], 'blank.png', { type: 'image/png' })); };
+takeHandoff('meme').then(f => f && loadFile(f));
+
+// moving sources repaint themselves
+let looping = false;
+function loop() { if (looping) return; looping = true; const t = () => { if (S.kind === 'gif' || (S.kind === 'video' && !S.el.paused)) { render(); requestAnimationFrame(t); } else looping = false; }; requestAnimationFrame(t); }
+$('pp').onclick = () => { const v = S.el; if (v.paused) { const a = Number($('t0').value) || 0, b = Number($('t1').value) || S.dur; if (v.currentTime < a || v.currentTime >= b) v.currentTime = a; v.play(); $('pp').textContent = 'pause'; loop(); } else { v.pause(); $('pp').textContent = 'play'; } };
+$('seek').oninput = () => { S.el.currentTime = $('seek').value / 1000 * S.dur; };
+setInterval(() => { if (S.kind === 'video') { $('seek').value = S.dur ? S.el.currentTime / S.dur * 1000 : 0; const b = Number($('t1').value) || S.dur; if (!S.el.paused && S.el.currentTime >= b) S.el.currentTime = Number($('t0').value) || 0; } }, 200);
+$('s0').onclick = () => { $('t0').value = S.el.currentTime.toFixed(1); }; $('s1').onclick = () => { $('t1').value = S.el.currentTime.toFixed(1); };
+
+/* ---------- captions ui ---------- */
+const cur = () => S.layers[S.sel];
+function chips() {
+  $('chips').innerHTML = ''; S.layers.forEach((L, i) => { const b = document.createElement('button'); b.textContent = (L.t.trim().split('\n')[0] || '(empty)').slice(0, 14); b.className = i === S.sel ? 'on' : ''; b.onclick = () => { S.sel = i; syncUI(); render(); }; $('chips').appendChild(b); });
+}
+function syncUI() {
+  chips(); const L = cur(); $('ted').hidden = !L; if (!L) return;
+  $('tx').value = L.t; $('fo').value = L.font; $('sz').value = L.size * 100; $('co').value = L.color; $('oc').value = L.stroke; $('ow').value = L.sw * 100; $('op').value = L.op * 100; $('ro').value = L.rot; $('wd').value = L.w * 100; $('ca').checked = L.caps;
+}
+const bindL = (id, fn, ev = 'input') => $(id).addEventListener(ev, () => { const L = cur(); if (!L) return; fn(L, $(id)); if (id === 'tx') chips(); render(); });
+bindL('tx', (L, e) => L.t = e.value); bindL('fo', (L, e) => L.font = e.value, 'change'); bindL('sz', (L, e) => L.size = e.value / 100); bindL('co', (L, e) => L.color = e.value);
+bindL('oc', (L, e) => L.stroke = e.value); bindL('ow', (L, e) => L.sw = e.value / 100); bindL('op', (L, e) => L.op = e.value / 100); bindL('ro', (L, e) => L.rot = Number(e.value));
+bindL('wd', (L, e) => L.w = e.value / 100); bindL('ca', (L, e) => L.caps = e.checked, 'change');
+const addLayer = o => { S.layers.push(mkL(o)); S.sel = S.layers.length - 1; syncUI(); render(); };
+$('addT').onclick = () => addLayer({ t: 'NEW TEXT', y: .5 });
+$('dup').onclick = () => { const L = cur(); if (L) addLayer({ ...L, y: Math.min(.95, L.y + .08), _b: undefined }); };
+const delSel = () => { if (S.sel < 0) return; S.layers.splice(S.sel, 1); S.sel = Math.min(S.sel, S.layers.length - 1); syncUI(); render(); };
+$('del').onclick = delSel;
+addEventListener('keydown', e => { if (e.key === 'Delete' && !/^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)) delSel(); });
+const style = o => { const L = cur(); if (!L) return; Object.assign(L, o); syncUI(); render(); };
+$('stI').onclick = () => style({ font: 'impact', color: '#ffffff', stroke: '#000000', sw: .1, caps: true });
+$('stC').onclick = () => style({ font: 'sans', color: '#000000', stroke: '#000000', sw: 0, caps: false });
+$('stS').onclick = () => style({ font: 'sans', color: '#ffff66', stroke: '#000000', sw: .12, caps: false, size: .06 });
+['😂', '💀', '🔥', '👍', '😭', '🤡', '❤️', '👀', '💯', '🗿'].forEach(e => { const b = document.createElement('button'); b.textContent = e; b.onclick = () => addLayer({ t: e, size: .2, sw: 0, caps: false, font: 'sans', w: 1 }); $('emo').appendChild(b); });
+
+/* ---------- dragging on the picture ---------- */
+let drag = null;
+const pos = ev => { const r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height, px: (ev.clientX - r.left) * cv.width / r.width, py: (ev.clientY - r.top) * cv.height / r.height }; };
+cv.onpointerdown = ev => {
+  const q = pos(ev); cv.setPointerCapture(ev.pointerId);
+  if (S.cropping) { drag = { mode: 'crop', q }; return; }
+  for (let i = S.layers.length - 1; i >= 0; i--) {
+    const L = S.layers[i], b = L._b; if (!b) continue;
+    const dx = q.px - L.x * cv.width, dy = q.py - L.y * cv.height, a = -L.rot * Math.PI / 180, lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+    if (Math.abs(lx) <= b.hw && Math.abs(ly) <= b.hh) { S.sel = i; drag = { mode: 'move', q, x: L.x, y: L.y }; syncUI(); render(); return; }
+  }
+  S.sel = -1; syncUI(); render();
+};
+cv.onpointermove = ev => {
+  if (!drag) return; const q = pos(ev);
+  if (drag.mode === 'move') { const L = cur(); L.x = Math.min(1, Math.max(0, drag.x + q.x - drag.q.x)); L.y = Math.min(1, Math.max(0, drag.y + q.y - drag.q.y)); }
+  else { const cl = v => Math.min(1, Math.max(0, v)), x0 = cl(Math.min(q.x, drag.q.x)), y0 = cl(Math.min(q.y, drag.q.y)), x1 = cl(Math.max(q.x, drag.q.x)), y1 = cl(Math.max(q.y, drag.q.y)); S.crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
+  render();
+};
+cv.onpointerup = () => { if (drag?.mode === 'crop' && S.crop && (S.crop.w < .04 || S.crop.h < .04)) S.crop = null; drag = null; render(); };
+
+/* ---------- picture + look ---------- */
+$('cropb').onclick = () => { S.cropping = !S.cropping; $('cropb').classList.toggle('on', S.cropping); $('cropb').textContent = S.cropping ? 'crop: done' : 'crop (drag)'; render(); };
+document.querySelectorAll('[data-ar]').forEach(b => b.onclick = () => {
+  const r = Number(b.dataset.ar); if (!r) S.crop = null; else { const a = S.sw / S.sh; let w = 1, h = 1; if (r > a) h = a / r; else w = r / a; S.crop = { x: (1 - w) / 2, y: (1 - h) / 2, w, h }; } render();
+});
+$('rl').onclick = () => { S.rot = (S.rot + 3) % 4; render(); }; $('rr').onclick = () => { S.rot = (S.rot + 1) % 4; render(); };
+$('fh').onclick = () => { S.fx = !S.fx; render(); }; $('fv').onclick = () => { S.fy = !S.fy; render(); };
+$('bar').onchange = () => { S.bar = $('bar').checked; if (S.bar) { const t = S.layers[0]; if (t && t.y < .2) Object.assign(t, { y: S.barh / (1 + S.barh) / 2, color: '#000000', sw: 0, font: 'sans', caps: false, size: .07 }); syncUI(); } render(); };
+$('barh').oninput = () => { S.barh = $('barh').value / 100; render(); }; $('barc').oninput = () => { S.barc = $('barc').value; render(); };
+const look = (id, k, d) => $(id).addEventListener('input', () => { S.f[k] = id === 'fi' ? ($(id).checked ? 1 : 0) : $(id).value / d; render(); });
+look('fb', 'b', 100); look('fc', 'c', 100); look('fs', 's', 100); look('fg', 'g', 100); look('fp', 'sep', 100); look('fl', 'bl', 1); look('fi', 'inv', 1);
+const setLook = v => { Object.assign(S.f, v); $('fb').value = S.f.b * 100; $('fc').value = S.f.c * 100; $('fs').value = S.f.s * 100; $('fg').value = S.f.g * 100; $('fp').value = S.f.sep * 100; $('fl').value = S.f.bl; $('fi').checked = !!S.f.inv; render(); };
+$('freset').onclick = () => setLook({ b: 1, c: 1, s: 1, g: 0, sep: 0, bl: 0, inv: 0 });
+$('deep').onclick = () => setLook({ b: 1.3, c: 2.2, s: 2.6, g: 0, sep: .2, bl: 0, inv: 0 });
+$('ew').onchange = est;
+
+/* ---------- export: still ---------- */
+function stillCanvas(flat) { const c = document.createElement('canvas'); paint(c.getContext('2d'), exportW(), false); if (!flat) return c; const k = document.createElement('canvas'); k.width = c.width; k.height = c.height; const g = k.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, k.width, k.height); g.drawImage(c, 0, 0); return k; }
+const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+const nameBase = () => (S.file?.name || 'meme').replace(/\.\w+$/, '') + '-meme';
+$('dl').onclick = async () => {
+  const f = $('ef').value, c = stillCanvas(f === 'jpeg');
+  save(await new Promise(r => c.toBlob(r, 'image/' + f, .92)), nameBase() + '.' + (f === 'jpeg' ? 'jpg' : f));
+};
+$('cp').onclick = async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await new Promise(r => stillCanvas().toBlob(r, 'image/png')) })]); $('cp').textContent = 'copied'; } catch { $('cp').textContent = 'copy failed'; } setTimeout(() => $('cp').textContent = 'copy', 1500); };
+
+/* ---------- export: gif / mp4 with captions on every frame ---------- */
+function vfChain(W, o) {
+  const f = [], r = n => Math.max(1, Math.round(n)), c = S.crop;
+  if (c) f.push(`crop=${r(c.w * S.sw)}:${r(c.h * S.sh)}:${r(c.x * S.sw)}:${r(c.y * S.sh)}`);
+  f.push(...[[], ['transpose=1'], ['transpose=1', 'transpose=1'], ['transpose=2']][S.rot]); if (S.fx) f.push('hflip'); if (S.fy) f.push('vflip');
+  f.push(`scale=${W}:${o.H0}:flags=lanczos`);
+  const a = S.f; if (a.b !== 1) f.push(`colorchannelmixer=rr=${a.b}:gg=${a.b}:bb=${a.b}`);
+  if (a.c !== 1 || a.s !== 1) f.push(`eq=contrast=${a.c}:saturation=${a.s}`); if (a.g > 0) f.push(`hue=s=${(1 - a.g).toFixed(2)}`);
+  if (a.sep > 0) { const m = [[.393, .769, .189], [.349, .686, .168], [.272, .534, .131]], t = a.sep, n = ['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb']; f.push('colorchannelmixer=' + n.map((k, i) => { const row = i / 3 | 0, col = i % 3; return `${k}=${((1 - t) * (row === col ? 1 : 0) + t * m[row][col]).toFixed(3)}`; }).join(':')); }
+  if (a.bl > 0) f.push(`boxblur=${Math.max(1, Math.round(a.bl * W / 400))}`); if (a.inv) f.push('negate');
+  if (S.bar) f.push(`pad=${W}:${o.H}:0:${o.bar}:color=${S.barc}`);
+  return f.join(',');
+}
+async function exportAnim(type) {
+  const W = Math.min(exportW(), type === 'gif' ? 640 : 1920) & ~1, o = geo(W); o.H0 &= ~1; o.bar &= ~1; o.H = o.H0 + o.bar;
+  $('bw').hidden = false; P.start('preparing'); $('dgif').disabled = $('dmp4').disabled = true;
+  try {
+    P.wait('loading the conversion engine (32 MB, first time only)'); await getFFmpeg((l, t, c) => { if (!c && t) P.set(l / t, `downloading engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); });
+    // captions as one transparent picture at the final size
+    const c = document.createElement('canvas'); c.width = W; c.height = o.H; const g = c.getContext('2d'); S.layers.forEach(L => drawText(g, L, W, o.H));
+    await putFile('cap.png', await new Promise(r => c.toBlob(r, 'image/png')));
+    const ext = (S.file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin', inn = 'in.' + ext; await putFile(inn, S.file);
+    const a = S.kind === 'video' ? Math.max(0, Number($('t0').value) || 0) : 0, b = S.kind === 'video' ? (Number($('t1').value) || S.dur) : 0, pre = S.kind === 'video' ? ['-ss', String(a), '-t', String(Math.max(.2, b - a))] : [];
+    const len = S.kind === 'video' ? b - a : 0, chain = vfChain(W, o), fps = Number($('gf').value);
+    const fc = type === 'gif' ? `[0:v]${chain},fps=${fps}[b];[b][1:v]overlay=0:0,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`
+      : `[0:v]${chain}[b];[b][1:v]overlay=0:0,format=yuv420p[o]`;
+    const out = 'out.' + type, args = [...pre, '-i', inn, '-i', 'cap.png', '-filter_complex', fc];
+    if (type === 'gif') args.push('-an', '-loop', '0'); else args.push('-map', '[o]', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart');
+    P.start('rendering');
+    await run([...args, '-y', out], { onTime: (t, sp) => len ? P.set(t / len, `rendering ${(100 * t / len).toFixed(0)}%${sp ? ` · ${sp.toFixed(1)}x` : ''}`) : P.wait(`rendering · ${t.toFixed(0)}s done`) });
+    const d = await getFile(out); await rmFile(out); await rmFile(inn); await rmFile('cap.png');
+    P.done(); $('pl').textContent = `done · ${(d.length / 1e6).toFixed(2)} MB`;
+    save(new Blob([d], { type: type === 'gif' ? 'image/gif' : 'video/mp4' }), nameBase() + '.' + type);
+  } catch (e) { console.error(e); P.done(); $('pl').textContent = String(e.message || e); $('pl').className = 'hint plabel err'; }
+  $('dgif').disabled = $('dmp4').disabled = false;
+}
+$('dgif').onclick = () => { $('pl').className = 'hint plabel'; exportAnim('gif'); };
+$('dmp4').onclick = () => { $('pl').className = 'hint plabel'; exportAnim('mp4'); };
+window.__meme = { S, render, loadFile, geo, vfChain, exportW, exportAnim };
+</script></body></html>

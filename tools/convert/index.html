@@ -42,6 +42,7 @@ main{max-width:940px}
     <button id="go" class="primary">convert</button>
     <button id="zip" disabled>download all (.zip)</button>
     <button id="clear">clear</button>
+    <a class="btn" href="../meme/">meme maker</a>
   </div>
   <div class="opts">
     <label>image quality <input id="q" type="range" min="40" max="100" value="92" style="width:110px"></label>
@@ -66,6 +67,7 @@ main{max-width:940px}
 <script type="module">
 import { getFFmpeg, run, putFile, getFile, rmFile } from '../ffmpeg.js';
 import { progress } from '../ui.js';
+import { putHandoff } from '../handoff.js';
 import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 const { PDFDocument, StandardFonts, rgb } = PDFLib;
@@ -111,7 +113,7 @@ function build(it) {
   const d = document.createElement('div'); d.className = 'item'; it.el = d;
   const opts = (it.t || []).map(x => `<option value="${x}" ${x === it.target ? 'selected' : ''}>${L[x] || x}</option>`).join('');
   d.innerHTML = `<div><div class="nm"></div><div class="meta">${it.kind || 'unknown type'} · ${(it.file.size / 1e6).toFixed(it.file.size < 1e7 ? 2 : 1)} MB</div></div>
-    <div class="ctl">${it.kind ? `→ <select>${opts}</select>` : '<span class="err">not supported</span>'}<button class="edbtn" hidden>edit gif</button><button class="x" title="remove">✕</button></div>
+    <div class="ctl">${it.kind ? `→ <select>${opts}</select>` : '<span class="err">not supported</span>'}<button class="edbtn" hidden>edit gif</button>${it.kind === 'image' || it.kind === 'video' ? '<button class="mmbtn">meme</button>' : ''}<button class="x" title="remove">✕</button></div>
     <div class="bar" hidden><i></i></div><div class="st"></div>`;
   d.querySelector('.nm').textContent = it.file.name;
   d.querySelector('.x').onclick = () => { items.splice(items.indexOf(it), 1); d.remove(); $('work').hidden = !items.length; $('drop').hidden = !!items.length; fillAll(); };
@@ -119,6 +121,7 @@ function build(it) {
   const syncEd = () => { eb.hidden = !(it.kind === 'video' && it.target === 'gif'); if (eb.hidden && it.edEl) it.edEl.hidden = true; };
   if (sel) sel.onchange = () => { it.target = sel.value; it.outs = null; d.querySelector('.st').textContent = ''; syncEd(); };
   eb.onclick = () => openEditor(it);
+  const mm = d.querySelector('.mmbtn'); if (mm) mm.onclick = async () => { try { await putHandoff('meme', it.file); location.href = '../meme/'; } catch (e) { d.querySelector('.st').textContent = 'could not open the meme maker: ' + (e.message || e); } };
   it.syncEd = syncEd; syncEd();
   it.prog = progress(d.querySelector('.bar'), d.querySelector('.bar i'), d.querySelector('.st'));
   $('list').appendChild(d);
