@@ -53,7 +53,7 @@ main{max-width:940px}
     <label>video height <select id="vh"><option value="0">original</option><option>1080</option><option>720</option><option>480</option><option>360</option></select></label>
     <label>audio bitrate <select id="ab"><option>320</option><option selected>192</option><option>128</option><option>96</option><option>64</option></select></label>
     <label>gif frame rate <select id="gfps"><option>8</option><option selected>12</option><option>15</option><option>24</option></select></label>
-    <label>gif width <select id="gw"><option value="0">original</option><option value="640">640 px</option><option value="480" selected>480 px</option><option value="320">320 px</option><option value="240">240 px</option></select></label>
+    <label>gif width (px) <input id="gw" type="number" min="16" max="4096" value="480" placeholder="original"></label>
     <label>gif max size (MB) <input id="glimit" type="number" min="0.1" step="0.1" placeholder="no limit"></label>
     <label>if too big, keep <select id="gprio"><option value="fps">frame rate</option><option value="res">resolution</option></select></label>
     <label>gif loops forever <input id="gloop" type="checkbox" checked></label>
@@ -360,7 +360,7 @@ function gifArgs(it, inn, o) {
   if (e.reverse) vf.push('reverse');
   if (sp !== 1) vf.push(`setpts=PTS/${sp}`);
   vf.push(`fps=${o.gfps}`);
-  if (o.gw) vf.push(`scale='min(${o.gw},iw)':-2:flags=lanczos`);
+  if (o.gw) vf.push(`scale=${Math.round(o.gw / 2) * 2}:-2:flags=lanczos`);
   return [...pre, '-i', inn, '-an', '-vf', vf.join(',') + ',' + PAL, '-loop', o.loop ? '0' : '-1'];
 }
 

@@ -78,7 +78,7 @@ aside textarea{min-height:64px;font-size:14px}
 
   <section>
     <h3>export</h3>
-    <label class="f">width <select id="ew"><option value="0">original</option><option value="1080">1080</option><option value="720" selected>720</option><option value="480">480</option></select></label>
+    <label class="f">width (px) <input id="ew" type="number" min="16" max="4096" value="720" placeholder="original"></label>
     <label class="f">format <select id="ef"><option value="png">PNG</option><option value="jpeg">JPG</option><option value="webp">WebP</option></select></label>
     <div class="row"><button id="dl" class="primary">download image</button><button id="cp">copy</button></div>
     <div id="anim" hidden>
@@ -166,7 +166,7 @@ function paintCrop(g, W) {   // crop mode: the whole source with a box on it
 }
 const prevW = () => { const o = geo(1000); return Math.max(300, Math.min(900, Math.round(S.rot % 2 ? o.ch : o.cw))); };
 function render() { if (!S.el) return; S.cropping ? paintCrop(cx, Math.min(900, S.sw)) : paint(cx, prevW(), true); est(); }
-function exportW() { const o = geo(1000), natW = Math.round(S.rot % 2 ? o.ch : o.cw), want = Number($('ew').value); return Math.max(2, Math.min(natW, want || 2400) & ~1); }
+function exportW() { const o = geo(1000), natW = Math.round(S.rot % 2 ? o.ch : o.cw), want = Number($('ew').value); return Math.max(2, Math.min(4096, want || natW) & ~1); }
 function est() { const W = exportW(), o = geo(W); $('est').textContent = `exports at ${W}×${o.H}`; }
 
 /* ---------- source ---------- */
@@ -271,7 +271,7 @@ look('fb', 'b', 100); look('fc', 'c', 100); look('fs', 's', 100); look('fg', 'g'
 const setLook = v => { Object.assign(S.f, v); $('fb').value = S.f.b * 100; $('fc').value = S.f.c * 100; $('fs').value = S.f.s * 100; $('fg').value = S.f.g * 100; $('fp').value = S.f.sep * 100; $('fl').value = S.f.bl; $('fi').checked = !!S.f.inv; render(); };
 $('freset').onclick = () => setLook({ b: 1, c: 1, s: 1, g: 0, sep: 0, bl: 0, inv: 0 });
 $('deep').onclick = () => setLook({ b: 1.3, c: 2.2, s: 2.6, g: 0, sep: .2, bl: 0, inv: 0 });
-$('ew').onchange = est;
+$('ew').oninput = est;
 
 /* ---------- export: still ---------- */
 function stillCanvas(flat) { const c = document.createElement('canvas'); paint(c.getContext('2d'), exportW(), false); if (!flat) return c; const k = document.createElement('canvas'); k.width = c.width; k.height = c.height; const g = k.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, k.width, k.height); g.drawImage(c, 0, 0); return k; }
@@ -297,7 +297,7 @@ function vfChain(W, o) {
   return f.join(',');
 }
 async function exportAnim(type) {
-  const W0 = Math.min(exportW(), type === 'gif' ? 640 : 1920) & ~1;
+  const W0 = exportW();
   $('bw').hidden = false; P.start('preparing'); $('dgif').disabled = $('dmp4').disabled = true;
   try {
     P.wait('loading the conversion engine (32 MB, first time only)'); await getFFmpeg((l, t, c) => { if (!c && t) P.set(l / t, `downloading engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); });
