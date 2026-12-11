@@ -126,7 +126,7 @@ const ready = () => S.el && (S.kind !== 'video' || S.el.readyState >= 2);
 
 /* ---------- text ---------- */
 function layout(g, L, W) {
-  const fs = Math.max(4, L.size * W); g.font = `${BOLD[L.font] ? 'bold ' : ''}${fs}px ${FONTS[L.font]}`;
+  const fs = Math.max(4, Math.round(L.size * W)); g.font = `${BOLD[L.font] ? 'bold ' : ''}${fs}px ${FONTS[L.font]}`;
   const src = L.caps ? L.t.toUpperCase() : L.t, maxw = L.w * W, lines = [];
   for (const para of src.split('\n')) {
     let line = ''; for (const w of para.split(' ')) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxw && line) { lines.push(line); line = w; } else line = t; }
