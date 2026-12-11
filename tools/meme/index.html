@@ -89,6 +89,8 @@ aside textarea{min-height:64px;font-size:14px}
         <div class="pr"><button id="s0">start = playhead</button><button id="s1">end = playhead</button></div>
       </div>
       <label class="f">gif frame rate <select id="gf"><option>10</option><option selected>15</option><option>20</option><option>24</option></select></label>
+      <label class="f">gif max size (MB) <input id="glimit" type="number" min="0.1" step="0.1" placeholder="no limit"></label>
+      <label class="f">if too big, keep <select id="gprio"><option value="fps">frame rate</option><option value="res">resolution</option></select></label>
       <div class="row"><button id="dgif" class="primary">download gif</button><button id="dmp4">download mp4</button></div>
       <div class="bar" id="bw" hidden><i id="bi"></i></div><div class="hint plabel" id="pl"></div>
     </div>
@@ -103,6 +105,7 @@ aside textarea{min-height:64px;font-size:14px}
 import { getFFmpeg, run, putFile, getFile, rmFile } from '../ffmpeg.js';
 import { progress } from '../ui.js';
 import { takeHandoff } from '../handoff.js';
+import { fitToLimit } from '../fit.js';
 const $ = id => document.getElementById(id);
 const cv = $('cv'), cx = cv.getContext('2d');
 const FONTS = { impact: `Impact, Anton, 'Arial Narrow', sans-serif`, black: `'Arial Black', Arial, sans-serif`, comic: `'Comic Sans MS', 'Comic Neue', cursive`, sans: 'Arial, Helvetica, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, Consolas, monospace' };
@@ -294,25 +297,32 @@ function vfChain(W, o) {
   return f.join(',');
 }
 async function exportAnim(type) {
-  const W = Math.min(exportW(), type === 'gif' ? 640 : 1920) & ~1, o = geo(W); o.H0 &= ~1; o.bar &= ~1; o.H = o.H0 + o.bar;
+  const W0 = Math.min(exportW(), type === 'gif' ? 640 : 1920) & ~1;
   $('bw').hidden = false; P.start('preparing'); $('dgif').disabled = $('dmp4').disabled = true;
   try {
     P.wait('loading the conversion engine (32 MB, first time only)'); await getFFmpeg((l, t, c) => { if (!c && t) P.set(l / t, `downloading engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); });
-    // captions as one transparent picture at the final size
-    const c = document.createElement('canvas'); c.width = W; c.height = o.H; const g = c.getContext('2d'); S.layers.forEach(L => drawText(g, L, W, o.H));
-    await putFile('cap.png', await new Promise(r => c.toBlob(r, 'image/png')));
     const ext = (S.file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin', inn = 'in.' + ext; await putFile(inn, S.file);
     const a = S.kind === 'video' ? Math.max(0, Number($('t0').value) || 0) : 0, b = S.kind === 'video' ? (Number($('t1').value) || S.dur) : 0, pre = S.kind === 'video' ? ['-ss', String(a), '-t', String(Math.max(.2, b - a))] : [];
-    const len = S.kind === 'video' ? b - a : 0, chain = vfChain(W, o), fps = Number($('gf').value);
-    const fc = type === 'gif' ? `[0:v]${chain},fps=${fps}[b];[b][1:v]overlay=0:0,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`
-      : `[0:v]${chain}[b];[b][1:v]overlay=0:0,format=yuv420p[o]`;
-    const out = 'out.' + type, args = [...pre, '-i', inn, '-i', 'cap.png', '-filter_complex', fc];
-    if (type === 'gif') args.push('-an', '-loop', '0'); else args.push('-map', '[o]', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart');
+    const len = S.kind === 'video' ? b - a : 0, out = 'out.' + type;
+    // one full render at width W: captions are redrawn at that size, so a smaller try is still sharp
+    const render1 = async ({ w: W, fps }) => {
+      const o = geo(W); o.H0 &= ~1; o.bar &= ~1; o.H = o.H0 + o.bar;
+      const c = document.createElement('canvas'); c.width = W; c.height = o.H; const g = c.getContext('2d'); S.layers.forEach(L => drawText(g, L, W, o.H));
+      await putFile('cap.png', await new Promise(r => c.toBlob(r, 'image/png')));
+      const chain = vfChain(W, o);
+      const fc = type === 'gif' ? `[0:v]${chain},fps=${fps}[b];[b][1:v]overlay=0:0,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`
+        : `[0:v]${chain}[b];[b][1:v]overlay=0:0,format=yuv420p[o]`;
+      const args = [...pre, '-i', inn, '-i', 'cap.png', '-filter_complex', fc];
+      if (type === 'gif') args.push('-an', '-loop', '0'); else args.push('-map', '[o]', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart');
+      await run([...args, '-y', out], { onTime: (t, sp) => len ? P.set(t / len, `rendering ${W}px ${fps}fps ${(100 * t / len).toFixed(0)}%${sp ? ` · ${sp.toFixed(1)}x` : ''}`) : P.wait(`rendering · ${t.toFixed(0)}s done`) });
+      return new Blob([await getFile(out)], { type: type === 'gif' ? 'image/gif' : 'video/mp4' });
+    };
     P.start('rendering');
-    await run([...args, '-y', out], { onTime: (t, sp) => len ? P.set(t / len, `rendering ${(100 * t / len).toFixed(0)}%${sp ? ` · ${sp.toFixed(1)}x` : ''}`) : P.wait(`rendering · ${t.toFixed(0)}s done`) });
-    const d = await getFile(out); await rmFile(out); await rmFile(inn); await rmFile('cap.png');
-    P.done(); $('pl').textContent = `done · ${(d.length / 1e6).toFixed(2)} MB`;
-    save(new Blob([d], { type: type === 'gif' ? 'image/gif' : 'video/mp4' }), nameBase() + '.' + type);
+    const limit = type === 'gif' ? (Number($('glimit').value) || 0) * 1e6 : 0;
+    const r = await fitToLimit(render1, { limit, prio: $('gprio').value, w: W0, fps: Number($('gf').value), onTry: (i, size) => { if (limit && size > limit) P.start(`${(size / 1e6).toFixed(1)} MB is over the limit, trying again`); } });
+    await rmFile(out); await rmFile(inn); await rmFile('cap.png');
+    P.done(); $('pl').textContent = `done · ${(r.blob.size / 1e6).toFixed(2)} MB${limit ? (r.fit ? ` · ${r.w}px, ${r.fps} fps` : ` · could not reach ${$('glimit').value} MB (${r.w}px, ${r.fps} fps)`) : ''}`;
+    save(r.blob, nameBase() + '.' + type);
   } catch (e) { console.error(e); P.done(); $('pl').textContent = String(e.message || e); $('pl').className = 'hint plabel err'; }
   $('dgif').disabled = $('dmp4').disabled = false;
 }

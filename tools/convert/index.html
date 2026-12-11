@@ -54,6 +54,8 @@ main{max-width:940px}
     <label>audio bitrate <select id="ab"><option>320</option><option selected>192</option><option>128</option><option>96</option><option>64</option></select></label>
     <label>gif frame rate <select id="gfps"><option>8</option><option selected>12</option><option>15</option><option>24</option></select></label>
     <label>gif width <select id="gw"><option value="0">original</option><option value="640">640 px</option><option value="480" selected>480 px</option><option value="320">320 px</option><option value="240">240 px</option></select></label>
+    <label>gif max size (MB) <input id="glimit" type="number" min="0.1" step="0.1" placeholder="no limit"></label>
+    <label>if too big, keep <select id="gprio"><option value="fps">frame rate</option><option value="res">resolution</option></select></label>
     <label>gif loops forever <input id="gloop" type="checkbox" checked></label>
     <label>images → one animated gif <input id="combinegif" type="checkbox"></label>
     <label>time per image / page <select id="gdelay"><option>0.2</option><option selected>0.5</option><option>1</option><option>2</option></select></label>
@@ -68,6 +70,7 @@ main{max-width:940px}
 import { getFFmpeg, run, putFile, getFile, rmFile } from '../ffmpeg.js';
 import { progress } from '../ui.js';
 import { putHandoff } from '../handoff.js';
+import { fitToLimit } from '../fit.js';
 import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 const { PDFDocument, StandardFonts, rgb } = PDFLib;
@@ -248,7 +251,7 @@ const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
 const base = n => n.replace(/\.[^.]+$/, '');
 const bytes = async b => new Uint8Array(await b.arrayBuffer());
 const MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif' };
-const opt = () => ({ q: Number($('q').value) / 100, maxpx: Number($('maxpx').value) || 0, dpi: Number($('dpi').value), crf: Number($('vq').value), vh: Number($('vh').value), ab: Number($('ab').value), gfps: Number($('gfps').value), gw: Number($('gw').value), loop: $('gloop').checked, combine: $('combine').checked, combineGif: $('combinegif').checked, delay: Number($('gdelay').value) });
+const opt = () => ({ q: Number($('q').value) / 100, maxpx: Number($('maxpx').value) || 0, dpi: Number($('dpi').value), crf: Number($('vq').value), vh: Number($('vh').value), ab: Number($('ab').value), gfps: Number($('gfps').value), gw: Number($('gw').value), loop: $('gloop').checked, combine: $('combine').checked, combineGif: $('combinegif').checked, delay: Number($('gdelay').value), glimit: Number($('glimit').value) || 0, gprio: $('gprio').value });
 
 function crc32(b) { let c, crc = -1; if (!crc32.t) { crc32.t = new Uint32Array(256); for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crc32.t[n] = c; } }
   for (let i = 0; i < b.length; i++) crc = crc32.t[(crc ^ b[i]) & 255] ^ (crc >>> 8); return (crc ^ -1) >>> 0; }
@@ -389,10 +392,17 @@ async function mediaTo(it, o) {
   it.prog.start('converting');
   const isGif = it.target === 'gif';
   if (isGif) { const e = it.edit || {}; dur = (((e.end && e.end > (e.start || 0)) ? e.end : dur) - (e.start || 0)) / (e.speed || 1); }
-  const args = isGif ? [...gifArgs(it, inn, o), '-y', out] : ['-i', inn, ...mediaArgs(it, o), '-y', out];
-  const lines = await run(args, { onTime: (t, sp) => {
-    if (dur && isFinite(dur)) it.prog.set(t / dur, `converting ${(100 * t / dur).toFixed(0)}%${sp ? ` · ${sp.toFixed(1)}x speed` : ''}`); else it.prog.wait(`converting · ${t.toFixed(0)}s done`);
-  } });
+  const onTime = label => (t, sp) => {
+    if (dur && isFinite(dur)) it.prog.set(t / dur, `${label}${(100 * t / dur).toFixed(0)}%${sp ? ` · ${sp.toFixed(1)}x speed` : ''}`); else it.prog.wait(`${label}${t.toFixed(0)}s done`);
+  };
+  if (isGif) {
+    const e = it.edit || {}, srcW = e.vw ? Math.round((e.crop ? e.crop.w : 1) * e.vw) : 640;
+    const r = await fitToLimit(async ({ w, fps }) => { await run([...gifArgs(it, inn, { ...o, gw: w, gfps: fps }), '-y', out], { onTime: onTime(`converting ${w}px ${fps}fps · `) }); return new Blob([await getFile(out)], { type: 'image/gif' }); },
+      { limit: o.glimit * 1e6, prio: o.gprio, w: o.gw || srcW, fps: o.gfps, onTry: (i, size, w, fps) => { if (o.glimit && size > o.glimit * 1e6) it.prog.start(`${(size / 1e6).toFixed(1)} MB is over ${o.glimit} MB, trying again`); } });
+    await rmFile(inn); await rmFile(out);
+    return { blob: r.blob, ext: 'gif', note: o.glimit && !r.fit ? ` · could not reach ${o.glimit} MB (${r.w}px, ${r.fps} fps)` : o.glimit ? ` · ${r.w}px, ${r.fps} fps` : '' };
+  }
+  await run(['-i', inn, ...mediaArgs(it, o), '-y', out], { onTime: onTime('converting ') });
   const d = await getFile(out); await rmFile(inn); await rmFile(out);
   return { blob: new Blob([d]), ext: it.target };
 }
@@ -510,7 +520,7 @@ function result(it, r) {
   const name = (r.name || base(it.file.name)) + '.' + r.ext, url = URL.createObjectURL(r.blob);
   it.outs = { name, blob: r.blob, url };
   const st = it.el.querySelector('.st'); st.className = 'st ok';
-  st.innerHTML = `${/^image/.test(r.blob.type) && r.ext !== 'ico' && r.ext !== 'bmp' ? `<img src="${url}">` : ''}done · ${(r.blob.size / 1e6).toFixed(r.blob.size < 1e7 ? 2 : 1)} MB · <a href="${url}" download="${name.replace(/"/g, '')}">download ${name}</a>`;
+  st.innerHTML = `${/^image/.test(r.blob.type) && r.ext !== 'ico' && r.ext !== 'bmp' ? `<img src="${url}">` : ''}done · ${(r.blob.size / 1e6).toFixed(r.blob.size < 1e7 ? 2 : 1)} MB${r.note || ''} · <a href="${url}" download="${name.replace(/"/g, '')}">download ${name}</a>`;
 }
 let busy = false;
 $('go').onclick = async () => {
