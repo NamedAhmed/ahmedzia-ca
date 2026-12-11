@@ -14,12 +14,26 @@ main{max-width:940px}
 .opts label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;padding:3px 0}
 .opts select,.opts input[type=number]{width:110px;padding:3px 6px}
 .x{border:0;background:none;color:var(--dim);padding:0 6px}
+.link{display:flex;gap:8px;margin:0 0 10px}.link input{flex:1;min-width:0}
+.ed{grid-column:1/-1;border:1px solid var(--line);padding:10px;display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px;margin:4px 0}
+@media(max-width:720px){.ed{grid-template-columns:1fr}}
+.stage{position:relative;display:inline-block;line-height:0;overflow:hidden;max-width:100%;touch-action:none;user-select:none;background:#111;justify-self:start}
+.stage video{display:block;max-width:100%;max-height:42vh}
+.stage .ov{position:absolute;inset:0;cursor:crosshair}
+.stage .cr{position:absolute;border:1px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.6);cursor:move;pointer-events:none}
+.edc label{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px;margin:5px 0}
+.edc input[type=number],.edc select{width:80px;padding:3px 5px}
+.edc .pr{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.edc .pr button{padding:2px 8px;font-size:12px}
+.edc .sum{color:var(--dim);font-size:12px;margin-top:6px}
+.seek{width:100%;margin:6px 0 0}
 </style></head>
 <body><main>
 <nav class="top"><a href="../">← tools</a></nav>
 <h1>file converter</h1>
-<p class="sub">images, audio, video, pdf, word, text and data files. runs on your device, nothing is uploaded.</p>
+<p class="sub">images, audio, video, pdf, word, text and data files, plus links. anything can become a gif. files stay on your device.</p>
 
+<div class="link"><input id="url" placeholder="paste a link: x.com / twitter post, or a direct video or image url" spellcheck="false"><button id="urlgo">add link</button></div>
+<div class="hint" id="urlst"></div>
 <div class="drop" id="drop">drop files here, paste, or <label class="btn" style="display:inline-block;cursor:pointer">choose files<input id="file" type="file" multiple hidden></label></div>
 
 <div id="work" hidden>
@@ -38,10 +52,14 @@ main{max-width:940px}
     <label>video height <select id="vh"><option value="0">original</option><option>1080</option><option>720</option><option>480</option><option>360</option></select></label>
     <label>audio bitrate <select id="ab"><option>320</option><option selected>192</option><option>128</option><option>96</option><option>64</option></select></label>
     <label>gif frame rate <select id="gfps"><option>8</option><option selected>12</option><option>15</option><option>24</option></select></label>
+    <label>gif width <select id="gw"><option value="0">original</option><option value="640">640 px</option><option value="480" selected>480 px</option><option value="320">320 px</option><option value="240">240 px</option></select></label>
+    <label>gif loops forever <input id="gloop" type="checkbox" checked></label>
+    <label>images → one animated gif <input id="combinegif" type="checkbox"></label>
+    <label>time per image / page <select id="gdelay"><option>0.2</option><option selected>0.5</option><option>1</option><option>2</option></select></label>
   </div>
   <div id="list"></div>
 </div>
-<p class="hint">not supported: encrypted files, spreadsheets (xlsx), presentations (pptx), raw camera formats. video and audio need a 32 MB engine on first use (cached afterwards) and encode on one CPU thread.</p>
+<p class="hint">links: x.com posts are looked up through the public fxtwitter service (it sees the link, not your files). other sites only work when they allow browsers to download from them. not supported: encrypted files, spreadsheets (xlsx), presentations (pptx), raw camera formats. video and audio need a 32 MB engine on first use (cached afterwards) and encode on one CPU thread.</p>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
@@ -71,7 +89,7 @@ function targets(kind, ext) {
     image: ['png', 'jpg', 'webp', ...(avif ? ['avif'] : []), 'bmp', 'ico', 'gif', 'tiff', 'pdf'],
     audio: ['mp3', 'wav', 'flac', 'ogg', 'opus', 'm4a'],
     video: ['mp4', 'webm', 'mkv', 'mov', 'gif', 'mp3', 'm4a', 'wav', 'flac', 'ogg'],
-    pdf: ['png', 'jpg', 'webp', 'txt'], docx: ['html', 'txt', 'pdf'],
+    pdf: ['png', 'jpg', 'webp', 'gif', 'txt'], docx: ['html', 'txt', 'pdf'],
     text: { json: ['json', 'json-min', 'csv', 'tsv', 'txt'], csv: ['json', 'tsv', 'html', 'txt'], tsv: ['csv', 'json', 'html', 'txt'], md: ['html', 'txt', 'pdf'], html: ['txt', 'pdf'], txt: ['pdf', 'html'], xml: ['txt', 'pdf'] }[ext] || ['txt', 'pdf']
   }[kind] || [];
   return t.filter(x => x !== ext || ext === 'json');
@@ -79,12 +97,13 @@ function targets(kind, ext) {
 
 /* ---------- list ---------- */
 const items = []; let nid = 0;
-function add(files) {
+function add(files, preferGif) {
   for (const f of files) {
     const kind = kindOf(f), ext = norm((f.name.split('.').pop() || '').toLowerCase());
     const it = { id: nid++, file: f, kind, ext, outs: null };
-    if (kind) it.t = targets(kind, ext), it.target = it.t[0];
+    if (kind) it.t = targets(kind, ext), it.target = preferGif && it.t.includes('gif') ? 'gif' : it.t[0];
     items.push(it); build(it);
+    if (preferGif && it.kind === 'video' && it.target === 'gif') openEditor(it);
   }
   $('work').hidden = !items.length; $('drop').hidden = !!items.length; fillAll();
 }
@@ -92,11 +111,15 @@ function build(it) {
   const d = document.createElement('div'); d.className = 'item'; it.el = d;
   const opts = (it.t || []).map(x => `<option value="${x}" ${x === it.target ? 'selected' : ''}>${L[x] || x}</option>`).join('');
   d.innerHTML = `<div><div class="nm"></div><div class="meta">${it.kind || 'unknown type'} · ${(it.file.size / 1e6).toFixed(it.file.size < 1e7 ? 2 : 1)} MB</div></div>
-    <div class="ctl">${it.kind ? `→ <select>${opts}</select>` : '<span class="err">not supported</span>'}<button class="x" title="remove">✕</button></div>
+    <div class="ctl">${it.kind ? `→ <select>${opts}</select>` : '<span class="err">not supported</span>'}<button class="edbtn" hidden>edit gif</button><button class="x" title="remove">✕</button></div>
     <div class="bar" hidden><i></i></div><div class="st"></div>`;
   d.querySelector('.nm').textContent = it.file.name;
   d.querySelector('.x').onclick = () => { items.splice(items.indexOf(it), 1); d.remove(); $('work').hidden = !items.length; $('drop').hidden = !!items.length; fillAll(); };
-  const sel = d.querySelector('select'); if (sel) sel.onchange = () => { it.target = sel.value; it.outs = null; d.querySelector('.st').textContent = ''; };
+  const sel = d.querySelector('select'), eb = d.querySelector('.edbtn');
+  const syncEd = () => { eb.hidden = !(it.kind === 'video' && it.target === 'gif'); if (eb.hidden && it.edEl) it.edEl.hidden = true; };
+  if (sel) sel.onchange = () => { it.target = sel.value; it.outs = null; d.querySelector('.st').textContent = ''; syncEd(); };
+  eb.onclick = () => openEditor(it);
+  it.syncEd = syncEd; syncEd();
   it.prog = progress(d.querySelector('.bar'), d.querySelector('.bar i'), d.querySelector('.st'));
   $('list').appendChild(d);
 }
@@ -104,7 +127,7 @@ function fillAll() {
   const set = [...new Set(items.flatMap(i => i.t || []))];
   $('all').innerHTML = '<option value="">choose…</option>' + set.map(x => `<option value="${x}">${L[x] || x}</option>`).join('');
 }
-$('all').onchange = () => { const v = $('all').value; if (!v) return; for (const it of items) if (it.t?.includes(v)) { it.target = v; it.outs = null; it.el.querySelector('select').value = v; } };
+$('all').onchange = () => { const v = $('all').value; if (!v) return; for (const it of items) if (it.t?.includes(v)) { it.target = v; it.outs = null; it.el.querySelector('select').value = v; it.syncEd?.(); } };
 $('clear').onclick = () => { items.length = 0; $('list').innerHTML = ''; $('work').hidden = true; $('drop').hidden = false; $('zip').disabled = true; };
 $('file').onchange = e => { add([...e.target.files]); e.target.value = ''; };
 ['dragover', 'dragenter'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); $('drop').classList.add('over'); }));
@@ -112,13 +135,117 @@ $('file').onchange = e => { add([...e.target.files]); e.target.value = ''; };
 addEventListener('drop', e => add([...e.dataTransfer.files]));
 addEventListener('paste', e => add([...(e.clipboardData?.files || [])]));
 
+
+/* ---------- links ---------- */
+async function download(url, label) {
+  const r = await fetch(url, { referrerPolicy: 'no-referrer' }); if (!r.ok) throw new Error('download failed (' + r.status + ')');
+  const total = Number(r.headers.get('content-length')) || 0, rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
+    $('urlst').textContent = `${label} · ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`; }
+  return new Blob(parts, { type: r.headers.get('content-type') || '' });
+}
+async function fromUrl(raw) {
+  let u = raw.trim(); if (!u) return;
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  const st = t => { $('urlst').className = 'hint'; $('urlst').textContent = t; }, bad = t => { $('urlst').className = 'hint err'; $('urlst').textContent = t; };
+  $('urlgo').disabled = true;
+  try {
+    const m = u.match(/^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter|fixupx|fxtwitter|vxtwitter)\.com\/([^\/?#]+)\/status(?:es)?\/(\d+)/i);
+    const files = [];
+    if (m) {
+      st('looking up the post…');
+      const j = await (await fetch(`https://api.fxtwitter.com/${m[1]}/status/${m[2]}`)).json();
+      if (!j.tweet) throw new Error('could not find that post (private, deleted, or not a post link)');
+      const media = (j.tweet.media?.all || []).filter(x => x.url);
+      if (!media.length) throw new Error('that post has no video, gif or image');
+      let n = 0;
+      for (const x of media) {
+        n++; const ext = x.type === 'photo' ? ((x.url.match(/\.(jpe?g|png|webp)/i) || [, 'jpg'])[1].toLowerCase()) : 'mp4';
+        const blob = await download(x.url, `downloading ${n}/${media.length}`);
+        files.push(new File([blob], `${m[1]}-${m[2]}${media.length > 1 ? '-' + n : ''}.${ext}`, { type: blob.type || (ext === 'mp4' ? 'video/mp4' : 'image/' + ext) }));
+      }
+    } else {
+      st('downloading…');
+      let blob; try { blob = await download(u, 'downloading'); } catch (e) {
+        if (e instanceof TypeError) throw new Error('that site does not allow downloads from a web page. download the file yourself and drop it here.');
+        throw e;
+      }
+      let name = decodeURIComponent((new URL(u).pathname.split('/').pop() || 'download')).replace(/[^\w.\- ]+/g, '_') || 'download';
+      if (!/\.\w{2,5}$/.test(name)) name += '.' + ((blob.type.split('/')[1] || 'bin').split(';')[0].replace('quicktime', 'mov').replace('mpeg', 'mp3'));
+      const f = new File([blob], name, { type: blob.type });
+      if (!kindOf(f)) throw new Error('that link is a web page, not a video or image file. for x.com use the link to the post.');
+      files.push(f);
+    }
+    add(files, true); $('url').value = ''; st(`added ${files.length} file${files.length > 1 ? 's' : ''}`);
+  } catch (e) { console.error(e); bad(String(e.message || e)); }
+  $('urlgo').disabled = false;
+}
+$('urlgo').onclick = () => fromUrl($('url').value);
+$('url').onkeydown = e => { if (e.key === 'Enter') fromUrl($('url').value); };
+addEventListener('paste', e => { const t = e.clipboardData?.getData('text'); if (t && !e.clipboardData.files.length && e.target.id !== 'url' && /^https?:\/\/\S+$/i.test(t.trim())) { $('url').value = t.trim(); fromUrl(t); } });
+
+/* ---------- gif editor: crop, trim, speed, reverse ---------- */
+function openEditor(it) {
+  if (it.edEl) { it.edEl.hidden = !it.edEl.hidden; return; }
+  const e = it.edit = { start: 0, end: 0, speed: 1, reverse: false, crop: null, vw: 0, vh: 0, dur: 0 };
+  const d = document.createElement('div'); d.className = 'ed'; it.edEl = d;
+  d.innerHTML = `<div><div class="stage"><video muted playsinline loop></video><div class="ov"><div class="cr" hidden></div></div></div>
+      <input class="seek" type="range" min="0" max="1000" value="0"><div class="row"><button class="pp">play</button><span class="hint">drag on the picture to crop. drag inside the box to move it.</span></div></div>
+    <div class="edc">
+      <label>start (s) <input class="e0" type="number" min="0" step="0.1" value="0"></label><div class="pr"><button class="s0">start = playhead</button></div>
+      <label>end (s) <input class="e1" type="number" min="0" step="0.1" value="0"></label><div class="pr"><button class="s1">end = playhead</button></div>
+      <label>speed <select class="sp"><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option><option>3</option></select></label>
+      <label>reverse <input class="rv" type="checkbox"></label>
+      <div>crop</div><div class="pr"><button data-r="0">none</button><button data-r="1">1:1</button><button data-r="1.7777">16:9</button><button data-r="0.5625">9:16</button><button data-r="1.3333">4:3</button></div>
+      <div class="sum"></div></div>`;
+  it.el.appendChild(d);
+  const v = d.querySelector('video'), cr = d.querySelector('.cr'), ov = d.querySelector('.ov'), seek = d.querySelector('.seek'), sum = d.querySelector('.sum');
+  v.src = URL.createObjectURL(it.file);
+  const $e = c => d.querySelector(c);
+  const summary = () => {
+    const len = Math.max(0, (e.end || e.dur) - e.start) / e.speed, c = e.crop, w = Math.round((c ? c.w : 1) * e.vw), h = Math.round((c ? c.h : 1) * e.vh), gw = Number($('gw').value) || w, k = Math.min(1, gw / w);
+    sum.textContent = e.vw ? `gif ≈ ${Math.round(w * k)}×${Math.round(h * k)} px · ${len.toFixed(1)} s · ${$('gfps').value} fps${len > 12 ? ' · long clips make big gifs' : ''}` : '';
+  };
+  const drawCrop = () => { const c = e.crop; cr.hidden = !c; if (c) { cr.style.left = c.x * 100 + '%'; cr.style.top = c.y * 100 + '%'; cr.style.width = c.w * 100 + '%'; cr.style.height = c.h * 100 + '%'; } summary(); };
+  v.onloadedmetadata = () => { e.vw = v.videoWidth; e.vh = v.videoHeight; e.dur = v.duration; $e('.e1').value = v.duration.toFixed(1); $e('.e1').max = v.duration; e.end = 0; summary(); };
+  v.ontimeupdate = () => { seek.value = v.duration ? v.currentTime / v.duration * 1000 : 0; if (e.end && v.currentTime >= e.end) v.currentTime = e.start; };
+  seek.oninput = () => { v.currentTime = seek.value / 1000 * v.duration; };
+  $e('.pp').onclick = () => { if (v.paused) { if (v.currentTime < e.start || (e.end && v.currentTime >= e.end)) v.currentTime = e.start; v.play(); $e('.pp').textContent = 'pause'; } else { v.pause(); $e('.pp').textContent = 'play'; } };
+  $e('.e0').oninput = ev => { e.start = Math.max(0, Number(ev.target.value) || 0); summary(); };
+  $e('.e1').oninput = ev => { const x = Number(ev.target.value) || 0; e.end = x >= e.dur - 0.05 ? 0 : x; summary(); };
+  $e('.s0').onclick = () => { e.start = +v.currentTime.toFixed(1); $e('.e0').value = e.start; summary(); };
+  $e('.s1').onclick = () => { const x = +v.currentTime.toFixed(1); e.end = x >= e.dur - 0.05 ? 0 : x; $e('.e1').value = x; summary(); };
+  $e('.sp').onchange = ev => { e.speed = Number(ev.target.value); summary(); };
+  $e('.rv').onchange = ev => { e.reverse = ev.target.checked; };
+  d.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
+    const r = Number(b.dataset.r); if (!r) { e.crop = null; return drawCrop(); }
+    const va = e.vw / e.vh; let w = 1, h = 1; if (r > va) h = va / r; else w = r / va;
+    e.crop = { x: (1 - w) / 2, y: (1 - h) / 2, w, h }; drawCrop();
+  });
+  // free crop: drag on the picture
+  let drag = null;
+  const pt = ev => { const b = ov.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (ev.clientX - b.left) / b.width)), y: Math.min(1, Math.max(0, (ev.clientY - b.top) / b.height)) }; };
+  ov.onpointerdown = ev => {
+    const q = pt(ev), c = e.crop; ov.setPointerCapture(ev.pointerId);
+    drag = c && q.x > c.x && q.x < c.x + c.w && q.y > c.y && q.y < c.y + c.h ? { mode: 'move', q, c: { ...c } } : { mode: 'draw', q };
+  };
+  ov.onpointermove = ev => {
+    if (!drag) return; const q = pt(ev);
+    if (drag.mode === 'draw') { const x = Math.min(q.x, drag.q.x), y = Math.min(q.y, drag.q.y); e.crop = { x, y, w: Math.abs(q.x - drag.q.x), h: Math.abs(q.y - drag.q.y) }; }
+    else { const c = drag.c; e.crop = { ...c, x: Math.min(1 - c.w, Math.max(0, c.x + q.x - drag.q.x)), y: Math.min(1 - c.h, Math.max(0, c.y + q.y - drag.q.y)) }; }
+    drawCrop();
+  };
+  ov.onpointerup = () => { if (e.crop && (e.crop.w < 0.04 || e.crop.h < 0.04)) e.crop = null; drag = null; drawCrop(); };
+  ['gw', 'gfps'].forEach(id => $(id).addEventListener('input', summary));
+}
+
 /* ---------- helpers ---------- */
 const mkc = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
 const base = n => n.replace(/\.[^.]+$/, '');
 const bytes = async b => new Uint8Array(await b.arrayBuffer());
 const MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif' };
-const opt = () => ({ q: Number($('q').value) / 100, maxpx: Number($('maxpx').value) || 0, dpi: Number($('dpi').value), crf: Number($('vq').value), vh: Number($('vh').value), ab: Number($('ab').value), gfps: Number($('gfps').value), combine: $('combine').checked });
+const opt = () => ({ q: Number($('q').value) / 100, maxpx: Number($('maxpx').value) || 0, dpi: Number($('dpi').value), crf: Number($('vq').value), vh: Number($('vh').value), ab: Number($('ab').value), gfps: Number($('gfps').value), gw: Number($('gw').value), loop: $('gloop').checked, combine: $('combine').checked, combineGif: $('combinegif').checked, delay: Number($('gdelay').value) });
 
 function crc32(b) { let c, crc = -1; if (!crc32.t) { crc32.t = new Uint32Array(256); for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crc32.t[n] = c; } }
   for (let i = 0; i < b.length; i++) crc = crc32.t[(crc ^ b[i]) & 255] ^ (crc >>> 8); return (crc ^ -1) >>> 0; }
@@ -190,8 +317,45 @@ async function imageTo(it, o) {
   if (t === 'ico') return { blob: await icoBlob(c), ext: 'ico' };
   if (t === 'pdf') return { blob: await pdfFromImages([{ canvas: flat(c), lossy: true }]), ext: 'pdf', canvas: c };
   // gif / tiff through ffmpeg
+  if (t === 'gif' && o.combineGif) return { canvas: c };   // collected and built in one go by the convert loop
+  await ensureEngine(it);
   await putFile('in.png', await toBlob(c, 'image/png')); await run(['-i', 'in.png', '-y', 'out.' + t]);
   const d = await getFile('out.' + t); await rmFile('in.png'); await rmFile('out.' + t); return { blob: new Blob([d]), ext: t };
+}
+
+
+/* ---------- gif ---------- */
+const PAL = 'split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
+async function ensureEngine(it) {
+  if (engineReady) return;
+  it.prog.wait('loading the conversion engine (32 MB, first time only)');
+  await getFFmpeg((l, t, cached) => { if (!cached && t) it.prog.set(l / t, `downloading engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); }); engineReady = true;
+}
+async function framesToGif(it, canvases, o) {   // animated gif from a list of canvases, one every o.delay seconds
+  await ensureEngine(it);
+  const W0 = canvases[0].width, H0 = canvases[0].height, k = o.gw && W0 > o.gw ? o.gw / W0 : (!o.gw && W0 > 640 ? 640 / W0 : 1);
+  const W = Math.max(2, Math.round(W0 * k / 2) * 2), H = Math.max(2, Math.round(H0 * k / 2) * 2);
+  it.prog.start('building frames');
+  for (let i = 0; i < canvases.length; i++) {
+    const c = mkc(W, H), g = c.getContext('2d'), s = canvases[i], r = Math.min(W / s.width, H / s.height);
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high'; g.drawImage(s, (W - s.width * r) / 2, (H - s.height * r) / 2, s.width * r, s.height * r);
+    await putFile(`f${String(i).padStart(4, '0')}.png`, await toBlob(c, 'image/png')); it.prog.set((i + 1) / canvases.length * 0.5, `frame ${i + 1}/${canvases.length}`);
+  }
+  it.prog.start('encoding gif');
+  await run(['-framerate', String(1 / o.delay), '-i', 'f%04d.png', '-vf', PAL, '-loop', o.loop ? '0' : '-1', '-y', 'out.gif'], { onTime: (t) => it.prog.set(0.5 + 0.5 * Math.min(1, t / (canvases.length * o.delay)), 'encoding gif') });
+  const d = await getFile('out.gif'); await rmFile('out.gif'); for (let i = 0; i < canvases.length; i++) await rmFile(`f${String(i).padStart(4, '0')}.png`);
+  return { blob: new Blob([d], { type: 'image/gif' }), ext: 'gif' };
+}
+function gifArgs(it, inn, o) {
+  const e = it.edit || {}, pre = [], vf = [], sp = e.speed || 1;
+  if (e.start > 0) pre.push('-ss', String(e.start));
+  if (e.end && e.end > (e.start || 0)) pre.push('-t', String(e.end - (e.start || 0)));
+  if (e.crop && e.vw) { const c = e.crop, w = Math.max(2, Math.round(c.w * e.vw)), h = Math.max(2, Math.round(c.h * e.vh)); vf.push(`crop=${w}:${h}:${Math.round(c.x * e.vw)}:${Math.round(c.y * e.vh)}`); }
+  if (e.reverse) vf.push('reverse');
+  if (sp !== 1) vf.push(`setpts=PTS/${sp}`);
+  vf.push(`fps=${o.gfps}`);
+  if (o.gw) vf.push(`scale='min(${o.gw},iw)':-2:flags=lanczos`);
+  return [...pre, '-i', inn, '-an', '-vf', vf.join(',') + ',' + PAL, '-loop', o.loop ? '0' : '-1'];
 }
 
 /* ---------- audio and video ---------- */
@@ -204,8 +368,6 @@ function mediaArgs(it, o) {
   } else if (it.kind === 'video' && t === 'webm') {
     if (o.vh) a.push('-vf', `scale=-2:'min(${o.vh},ih)'`);
     a.push('-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-crf', String(o.crf + 8), '-b:v', '0', '-c:a', 'libopus', '-b:a', o.ab + 'k');
-  } else if (t === 'gif') {
-    a.push('-vf', `fps=${o.gfps},scale=${o.vh ? `-2:'min(${o.vh},ih)'` : "'min(480,iw)':-2"}:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`, '-loop', '0');
   } else {
     a.push('-vn');
     if (t === 'mp3') a.push('-c:a', 'libmp3lame', '-b:a', o.ab + 'k'); else if (t === 'm4a') a.push('-c:a', 'aac', '-b:a', o.ab + 'k');
@@ -216,16 +378,16 @@ function mediaArgs(it, o) {
 }
 let engineReady = false;
 async function mediaTo(it, o) {
-  if (!engineReady) {
-    it.prog.wait('loading the conversion engine (32 MB, first time only)');
-    await getFFmpeg((l, t, cached) => { if (!cached && t) it.prog.set(l / t, `downloading engine · ${(l / 1e6).toFixed(0)} / ${(t / 1e6).toFixed(0)} MB`); }); engineReady = true;
-  }
+  await ensureEngine(it);
   const ext = it.ext.replace(/[^a-z0-9]/g, '') || 'bin', inn = 'in.' + ext, out = 'out.' + it.target;
   it.prog.start('reading the file'); await putFile(inn, it.file);
   // total length, for the progress bar: ask the browser, fall back to the log line ffmpeg prints
   let dur = 0; try { dur = await new Promise((ok, no) => { const m = document.createElement(it.kind === 'video' ? 'video' : 'audio'); m.preload = 'metadata'; m.onloadedmetadata = () => ok(m.duration); m.onerror = no; m.src = URL.createObjectURL(it.file); setTimeout(no, 3000); }); } catch {}
   it.prog.start('converting');
-  const lines = await run(['-i', inn, ...mediaArgs(it, o), '-y', out], { onTime: (t, sp) => {
+  const isGif = it.target === 'gif';
+  if (isGif) { const e = it.edit || {}; dur = (((e.end && e.end > (e.start || 0)) ? e.end : dur) - (e.start || 0)) / (e.speed || 1); }
+  const args = isGif ? [...gifArgs(it, inn, o), '-y', out] : ['-i', inn, ...mediaArgs(it, o), '-y', out];
+  const lines = await run(args, { onTime: (t, sp) => {
     if (dur && isFinite(dur)) it.prog.set(t / dur, `converting ${(100 * t / dur).toFixed(0)}%${sp ? ` · ${sp.toFixed(1)}x speed` : ''}`); else it.prog.wait(`converting · ${t.toFixed(0)}s done`);
   } });
   const d = await getFile(out); await rmFile(inn); await rmFile(out);
@@ -239,6 +401,14 @@ async function pdfTo(it, o) {
     let txt = '';
     for (let i = 1; i <= n; i++) { const tc = await (await doc.getPage(i)).getTextContent(); txt += tc.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('').replace(/ +\n/g, '\n') + (i < n ? '\n\n' : ''); it.prog.set(i / n, `reading page ${i}/${n}`); }
     return { blob: new Blob([txt], { type: 'text/plain' }), ext: 'txt' };
+  }
+  if (it.target === 'gif') {
+    const cs = [];
+    for (let i = 1; i <= n; i++) {
+      const p = await doc.getPage(i), vp = p.getViewport({ scale: Math.min(2, 900 / p.getViewport({ scale: 1 }).width) }), c = mkc(vp.width, vp.height), g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: g, viewport: vp }).promise; cs.push(c); it.prog.set(i / n * 0.3, `rendering page ${i}/${n}`);
+    }
+    return framesToGif(it, cs, o);
   }
   const files = [];
   for (let i = 1; i <= n; i++) {
@@ -341,19 +511,25 @@ function result(it, r) {
 }
 let busy = false;
 $('go').onclick = async () => {
-  if (busy) return; busy = true; $('go').disabled = true; const o = opt(), pdfBatch = [];
+  if (busy) return; busy = true; $('go').disabled = true; const o = opt(), pdfBatch = [], gifBatch = [];
   for (const it of items) {
     if (!it.kind || !it.target) continue;
     const st = it.el.querySelector('.st'); st.className = 'st'; it.prog.start('starting');
     try {
       const r = await convert(it, o); it.prog.done();
-      if (it.kind === 'image' && it.target === 'pdf' && o.combine) { pdfBatch.push({ it, canvas: flat(r.canvas), lossy: true }); st.textContent = 'queued for the combined pdf'; }
+      if (it.kind === 'image' && it.target === 'gif' && o.combineGif && r.canvas) { gifBatch.push({ it, canvas: r.canvas }); st.textContent = 'queued for the animated gif'; }
+      else if (it.kind === 'image' && it.target === 'pdf' && o.combine) { pdfBatch.push({ it, canvas: flat(r.canvas), lossy: true }); st.textContent = 'queued for the combined pdf'; }
       else result(it, r);
     } catch (e) { console.error(e); it.prog.done(); st.className = 'st err'; st.textContent = String(e.message || e); }
   }
   if (pdfBatch.length) {
     try { const blob = await pdfFromImages(pdfBatch), r = { blob, ext: 'pdf', name: 'combined' }; pdfBatch.forEach(b => b.it.el.querySelector('.st').textContent = 'added to combined.pdf'); const first = pdfBatch[0].it; result(first, r); }
     catch (e) { pdfBatch[0].it.el.querySelector('.st').textContent = String(e.message || e); }
+  }
+  if (gifBatch.length) {
+    const first = gifBatch[0].it;
+    try { first.prog.start('building the animated gif'); const r = await framesToGif(first, gifBatch.map(b => b.canvas), o); first.prog.done(); gifBatch.forEach(b => b.it.el.querySelector('.st').textContent = 'added to animated.gif'); result(first, { ...r, name: 'animated' }); }
+    catch (e) { console.error(e); first.prog.done(); first.el.querySelector('.st').className = 'st err'; first.el.querySelector('.st').textContent = String(e.message || e); }
   }
   $('zip').disabled = !items.some(i => i.outs); busy = false; $('go').disabled = false;
 };
@@ -362,5 +538,5 @@ $('zip').onclick = async () => {
   for (const it of items) if (it.outs) { let n = it.outs.name, k = 1; while (seen.has(n)) n = it.outs.name.replace(/(\.[^.]+)$/, `-${k++}$1`); seen.add(n); files.push({ name: n, data: await bytes(it.outs.blob) }); }
   const a = document.createElement('a'); a.href = URL.createObjectURL(makeZip(files)); a.download = 'converted.zip'; a.click();
 };
-window.__convert = { items, add, targets, mdToHtml, parseCSV };
+window.__convert = { items, add, targets, mdToHtml, parseCSV, fromUrl, gifArgs };
 </script></body></html>
